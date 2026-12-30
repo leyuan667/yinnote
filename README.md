@@ -14,6 +14,9 @@
 
 装法：手机浏览器打开上面的 APK 链接下载 → 点开安装（首次需允许「未知来源」）→ 打开后等几十秒解包模型 → 直接录。
 
+国内直连 GitHub 慢的话，把链接前面加上 `https://gh-proxy.com/` 走加速镜像：
+`https://gh-proxy.com/https://github.com/leyuan667/yinnote/releases/download/v2.0/YinNote-2.0.apk`
+
 <img src="screenshots/15-拾音笔记-首页笔记.jpg" width="360" alt="拾音笔记录音页与自动生成的笔记">
 
 主推形态：**Android APK（`dist/VoiceNote-2.0.apk`，238MB）**——语音识别模型和整理逻辑都装在手机里，
