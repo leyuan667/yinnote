@@ -14,6 +14,8 @@
 
 装法：手机浏览器打开上面的 APK 链接下载 → 点开安装（首次需允许「未知来源」）→ 打开后等几十秒解包模型 → 直接录。
 
+<img src="screenshots/15-拾音笔记-首页笔记.jpg" width="360" alt="拾音笔记录音页与自动生成的笔记">
+
 主推形态：**Android APK（`dist/VoiceNote-2.0.apk`，238MB）**——语音识别模型和整理逻辑都装在手机里，
 **不填 Key、不连电脑也能录能出笔记**。
 
@@ -230,6 +232,8 @@ pwsh -NoProfile -File voice-note-app\android-v2\build-apk.ps1
 ```
 
 依赖：JDK 17、Android SDK build-tools 34.0.0（aapt2/d8/zipalign/apksigner）。不需要 Gradle。
+
+模型与原生库不在仓库里（体积大），先从 Release 下载 `build-assets.zip` 解压到**项目根目录**，会得到 `android/models/`、`android/jniLibs/`、`android-v2/libs/`；`tools/ffmpeg.exe` 也需要自己放一份（只在网页形态处理长录音时用到）。
 
 ### 模型解包（已内置，安装即用）
 
