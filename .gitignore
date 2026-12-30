@@ -1,0 +1,22 @@
+# 构建产物
+dist/*.apk
+dist/*.idsig
+android-v2/build/
+android-v2/*.debug
+
+# 端上模型与原生库（体积大，从 Release 的 build-assets.zip 下载后放到对应位置）
+android/models/
+android/jniLibs/
+android-v2/libs/*.jar
+
+# 运行时数据（config.json 里有 API Key，绝不进仓库）
+data/
+node_modules/
+
+# 系统杂项
+.DS_Store
+Thumbs.db
+*.log
+
+# 本地工具二进制（自己放 ffmpeg.exe 到 tools/ 即可）
+tools/*.exe

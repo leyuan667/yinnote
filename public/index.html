@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>拾音笔记</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/styles.css?v=9">
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <h1>拾音笔记</h1>
+      <span class="badge" id="mockBadge" hidden>演示</span>
+    </div>
+    <button class="icon-btn" id="keyWarn" hidden title="尚未配置 AI 密钥">!</button>
+  </header>
+
+  <main id="main">
+
+    <!-- 录音 -->
+    <section class="view is-active" id="view-record">
+      <div class="rec-card" id="recCard">
+        <div class="timer" id="timer">00:00</div>
+        <div class="wave" id="wave"></div>
+        <div class="rec-hint" id="recHint">点一下，开始说话</div>
+        <button class="rec-btn" id="recBtn" aria-label="开始录音">
+          <svg viewBox="0 0 24 24" class="ico-mic"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Z"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+          <svg viewBox="0 0 24 24" class="ico-stop"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+        </button>
+        <div class="rec-side" id="recSide" hidden>
+          <button class="pill" id="pauseBtn">暂停</button>
+        </div>
+      </div>
+
+      <div class="import-row">
+        <button class="ghost" id="micImport">
+          <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Z"/><path d="M5 11a7 7 0 0 0 14 0"/></svg>
+          手机录音机导入
+        </button>
+        <button class="ghost" id="fileImport">
+          <svg viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          选音频文件
+        </button>
+      </div>
+      <input type="file" id="micInput" accept="audio/*" capture="microphone" hidden>
+      <input type="file" id="fileInput" accept="audio/*,.mp3,.m4a,.wav,.amr,.ogg,.webm,.aac,.3gp" hidden>
+
+      <p class="hint" id="secureTip" hidden></p>
+      <div id="draft"></div>
+    </section>
+
+    <!-- 笔记列表 -->
+    <section class="view" id="view-notes">
+      <div class="list-head">
+        <h2>我的笔记</h2>
+        <span class="count" id="noteCount">0 条</span>
+      </div>
+      <div class="list-tools">
+        <input id="search" type="search" placeholder="搜索标题、内容、关键词">
+        <button class="ghost sm" id="exportAll">导出</button>
+      </div>
+      <div id="notesList"></div>
+    </section>
+
+    <!-- 设置 -->
+    <section class="view" id="view-settings">
+      <div class="list-head"><h2>AI 设置</h2></div>
+      <p class="hint">密钥只保存在这台电脑上，手机端不会拿到它。</p>
+
+      <div class="field">
+        <label for="apiBase">电脑服务地址</label>
+        <input id="apiBase" type="url" spellcheck="false" placeholder="http://192.168.1.5:3000">
+        <p class="fh">装了 APK 就填电脑地址；用浏览器直接打开页面留空即可</p>
+      </div>
+
+      <div class="field">
+        <label for="baseUrl">服务地址</label>
+        <input id="baseUrl" type="url" spellcheck="false" placeholder="https://api.siliconflow.cn/v1">
+        <p class="fh">兼容 OpenAI 格式，末尾带 /v1</p>
+      </div>
+
+      <div class="field">
+        <label for="apiKey">API Key</label>
+        <input id="apiKey" type="password" spellcheck="false" placeholder="sk-...">
+        <p class="fh" id="keyState">未配置</p>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="asrModel">语音转写模型</label>
+          <input id="asrModel" spellcheck="false" placeholder="FunAudioLLM/SenseVoiceSmall">
+        </div>
+        <div class="field">
+          <label for="llmModel">整理笔记模型</label>
+          <input id="llmModel" spellcheck="false" placeholder="Qwen/Qwen2.5-7B-Instruct">
+        </div>
+      </div>
+
+      <div class="field">
+        <label>默认笔记模板</label>
+        <div class="chips" id="templateChips">
+          <button class="chip" data-tpl="general">通用笔记</button>
+          <button class="chip" data-tpl="meeting">会议纪要</button>
+          <button class="chip" data-tpl="study">课堂学习</button>
+          <button class="chip" data-tpl="idea">灵感速记</button>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button class="pill primary wide" id="saveCfg">保存设置</button>
+        <button class="pill wide" id="testCfg">测试连接</button>
+      </div>
+
+      <div class="panel" id="howto">
+        <h3>怎么拿到 Key</h3>
+        <ol>
+          <li>打开 <b>siliconflow.cn</b> 注册并完成实名（免费模型需要实名）</li>
+          <li>控制台 → API 密钥 → 新建，复制 <code>sk-</code> 开头的字符串</li>
+          <li>填到上面「API Key」，点保存，再点「测试连接」</li>
+        </ol>
+        <p class="fh">默认模型 <code>FunAudioLLM/SenseVoiceSmall</code>（转写）和 <code>Qwen/Qwen2.5-7B-Instruct</code>（整理）都标价 0 元，只受速率限制。</p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" id="tabbar">
+    <button class="tab is-active" data-view="record">
+      <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Z"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+      录音
+    </button>
+    <button class="tab" data-view="notes">
+      <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8 9h8"/><path d="M8 13h6"/></svg>
+      笔记
+    </button>
+    <button class="tab" data-view="settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M4.2 7l1.7 1M18.1 16l1.7 1M4.2 17l1.7-1M18.1 8l1.7-1"/></svg>
+      设置
+    </button>
+  </nav>
+</div>
+
+<!-- 笔记详情 -->
+<div class="sheet" id="detail" hidden>
+  <div class="sheet-bar">
+    <button class="icon-btn" id="detailBack">
+      <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>
+    </button>
+    <div class="sheet-title" id="detailTitle">笔记</div>
+    <button class="icon-btn" id="detailMore">⋯</button>
+  </div>
+  <div class="sheet-body" id="detailBody"></div>
+  <div class="sheet-menu" id="detailMenu" hidden>
+    <button data-act="copy">复制全文</button>
+    <button data-act="export">导出 Markdown</button>
+    <button data-act="reorganize">用另一种模板重新整理</button>
+    <button data-act="delete" class="danger">删除笔记</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="/app.js?v=12"></script>
+</body>
+</html>
