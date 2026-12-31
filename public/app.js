@@ -44,6 +44,127 @@
     return b > 1048576 ? (b / 1048576).toFixed(1) + 'MB' : Math.round(b / 1024) + 'KB';
   }
 
+  /* --------------------- 分享到 Obsidian（单篇 Markdown） -------------------- */
+
+  const ymd = (ts) => {
+    const d = new Date(ts || Date.now());
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  };
+  // 文件名里不能出现的字符一律替换掉，避免 Obsidian 落盘失败或覆盖同名文件
+  const safeName = (s) => String(s || '')
+    .replace(/[\\/:*?"<>|#^\[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60);
+
+  function suggestFileName(note) {
+    const t = safeName(note.title) || safeName((note.transcript || '').slice(0, 20)) || '未命名笔记';
+    return ymd(note.createdAt) + ' ' + t;
+  }
+
+  // 单篇笔记 → 带 YAML frontmatter 的 Markdown；Obsidian 收到后直接变成属性 + 正文
+  function buildNoteMarkdown(note) {
+    const tags = (note.keywords || [])
+      .map((k) => safeName(k).replace(/\s+/g, '-'))
+      .filter(Boolean)
+      .slice(0, 8);
+    const created = new Date(note.createdAt || Date.now());
+    const stamp = ymd(created) + ' ' + pad(created.getHours()) + ':' + pad(created.getMinutes());
+
+    const lines = ['---',
+      'title: ' + (safeName(note.title) || '未命名笔记'),
+      'created: ' + stamp,
+      'source: 拾音笔记',
+      'template: ' + (TPL_LABEL[note.template] || '通用笔记')];
+    if (note.durationMs) lines.push('duration: ' + fmtClock(note.durationMs));
+    if (tags.length) lines.push('tags: [' + tags.join(', ') + ']');
+    lines.push('---', '');
+
+    const body = (note.markdown || '').trim();
+    const transcript = (note.transcript || '').trim();
+    let out = lines.join('\n') + (body || '> 还没有整理，下面只有转写原文。');
+    if (transcript) {
+      out += '\n\n> [!note]- 原始转写\n' + transcript.split('\n').map((l) => '> ' + l).join('\n');
+    }
+    return out + '\n';
+  }
+
+  // 直接写进 Obsidian：优先走插件（不用任何存储权限），也可强制走文件夹写入
+  async function importToObsidian(note, mode) {
+    if (!note) return;
+    const md = buildNoteMarkdown(note);
+    const name = suggestFileName(note);
+    const N = window.VoiceNoteNative;
+    if (NATIVE && N) {
+      try {
+        if (mode === 'file' && N.importToVault) { N.importToVault(name, md); return; }
+        if (N.importViaPlugin) { N.importViaPlugin(name, md); return; }
+        if (N.importToVault) { N.importToVault(name, md); return; }
+      } catch (e) {
+        // 继续下面的兜底
+      }
+    }
+    // 浏览器/电脑上看页面时没有文件夹权限，退回复制
+    try {
+      await navigator.clipboard.writeText(md);
+      toast('浏览器里没法直接写文件，已复制整篇笔记', 3200);
+    } catch {
+      toast('复制失败，长按正文手动选中');
+    }
+  }
+
+  window.__vnOnImport = function (how, payload) {
+    if (how === 'ok') toast('已写入 Obsidian：' + payload, 3600);
+    else if (how === 'needfolder') toast('选一个 Obsidian 笔记文件夹，选一次以后就不用再选', 4000);
+    else if (how === 'cancel') toast('没有选择文件夹，导入已取消', 3000);
+    else if (how === 'novault') toast('还没设置 Obsidian 文件夹，去右上角菜单里选一下', 3600);
+    else toast('写入失败：' + (payload || '未知原因'), 4000);
+  };
+
+  window.__vnOnVault = function (label) {
+    toast('Obsidian 文件夹已设为：' + label, 3600);
+    refreshObsState();
+  };
+
+  async function shareNote(note) {
+    if (!note) return;
+    const md = buildNoteMarkdown(note);
+    const name = suggestFileName(note);
+
+    // APK 里：交给原生发 Android 分享，优先定向 Obsidian
+    if (NATIVE && window.VoiceNoteNative && window.VoiceNoteNative.shareNote) {
+      try {
+        window.VoiceNoteNative.shareNote(name, md);
+        return;
+      } catch (e) {
+        // 老版本壳没有这个接口，继续往下走
+      }
+    }
+
+    // 浏览器里：系统分享面板或剪贴板
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: name, text: md });
+        return;
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(md);
+      toast('已复制整篇笔记，去 Obsidian 新建笔记粘贴即可', 3200);
+    } catch {
+      toast('复制失败，长按正文手动选中');
+    }
+  }
+
+  window.__vnOnShare = function (how) {
+    if (how === 'plugin') toast('已交给 Obsidian 插件，稍等就会出现在笔记里', 3600);
+    else if (how === 'obsidian') toast('已交给 Obsidian，选个位置保存就好', 3000);
+    else if (how === 'chooser') toast('在分享面板里选 Obsidian（或其他 Markdown 应用）', 3200);
+    else toast('没找到能接收笔记的应用，全文已复制', 3200);
+  };
+
   /* ------------------------------- 本地存储 ------------------------------- */
 
   const DB_NAME = 'voicenote';
@@ -173,6 +294,7 @@
     $$('.view').forEach((v) => v.classList.toggle('is-active', v.id === 'view-' + name));
     $$('.tab').forEach((t) => t.classList.toggle('is-active', t.dataset.view === name));
     if (name === 'notes') renderList();
+    if (name === 'settings' && typeof refreshObsState === 'function') refreshObsState();
   }
   $('#tabbar').addEventListener('click', (e) => {
     const b = e.target.closest('.tab');
@@ -281,6 +403,61 @@
       btn.disabled = false; btn.textContent = '测试连接';
     }
   });
+
+  /* --------------------------- Obsidian 插件安装 --------------------------- */
+
+  function refreshObsState() {
+    const el = $('#obsState');
+    if (!el) return;
+    const N = window.VoiceNoteNative;
+    let label = '';
+    try { label = N && N.vaultLabel ? (N.vaultLabel() || '') : ''; } catch (e) { label = ''; }
+    if (!N || !N.installObsidianPlugin) {
+      el.textContent = '浏览器里没有插件安装能力，请在手机 App 里操作';
+    } else if (label) {
+      el.textContent = '笔记文件夹：' + label + '；已装插件可直接“存入 Obsidian”';
+    } else {
+      el.textContent = '插件没装：现在只能“写入文件夹”方式存笔记';
+    }
+  }
+
+  const installBtn = $('#installPlugin');
+  if (installBtn) {
+    installBtn.addEventListener('click', () => {
+      const N = window.VoiceNoteNative;
+      if (N && N.installObsidianPlugin) {
+        N.installObsidianPlugin();
+      } else {
+        toast('只有手机 App 里能装插件');
+      }
+    });
+  }
+
+  const pickVaultBtn = $('#pickVault');
+  if (pickVaultBtn) {
+    pickVaultBtn.addEventListener('click', () => {
+      const N = window.VoiceNoteNative;
+      if (N && N.pickVaultFolder) N.pickVaultFolder();
+      else toast('只有手机 App 里能选择文件夹');
+    });
+  }
+
+  window.__vnOnPlugin = function (how, payload) {
+    if (how === 'ok') {
+      toast('插件已装进库里，去 Obsidian 设置里启用「拾音笔记导入」', 6000);
+    } else if (how === 'needroot') {
+      toast('选 Obsidian 库的根目录（就是有 01 知识库 的那一层）', 5000);
+    } else if (how === 'notroot') {
+      toast('这个目录不是库根：请选 /sdcard/Obsidian 本身', 5200);
+    } else if (how === 'cancel') {
+      toast('没选目录，安装已取消', 2600);
+    } else {
+      toast('插件安装失败：' + (payload || '未知原因'), 5200);
+    }
+    refreshObsState();
+  };
+
+  refreshObsState();
 
   /* -------------------------------- 录音控制 ------------------------------- */
 
@@ -1125,9 +1302,12 @@
           <h3 style="cursor:pointer" id="tglTranscript">原始转写 ▾</h3>
           <div id="transcriptBox" hidden style="font-size:13.5px;color:var(--ink-2);line-height:1.75;margin-top:8px">${esc(note.transcript)}</div>
         </div>` : ''}
-      <div class="btn-row">
+      <div class="btn-row" style="margin-bottom:10px">
         <button class="pill wide" id="editNote">编辑</button>
-        <button class="pill primary wide" id="copyNote">复制</button>
+        <button class="pill wide" id="copyNote">复制</button>
+      </div>
+      <div class="btn-row" style="margin-top:0">
+        <button class="pill primary wide" id="shareNote">存入 Obsidian</button>
       </div>`;
 
     const tgl = $('#tglTranscript');
@@ -1138,6 +1318,9 @@
       try { await navigator.clipboard.writeText(text); toast('已复制'); }
       catch { toast('复制失败，长按选中手动复制'); }
     };
+
+    const shareBtn = $('#shareNote');
+    if (shareBtn) shareBtn.onclick = () => importToObsidian(note);
 
     $('#editNote').onclick = () => {
       const box = $('#detailMd');
@@ -1183,6 +1366,22 @@
     if (act === 'export') {
       downloadFile((note.title || '笔记') + '.md', note.markdown || note.transcript || '');
       toast('已导出');
+    }
+    if (act === 'import') {
+      importToObsidian(note);
+    }
+    if (act === 'importfile') {
+      importToObsidian(note, 'file');
+    }
+    if (act === 'share') {
+      shareNote(note);
+    }
+    if (act === 'vault') {
+      if (NATIVE && window.VoiceNoteNative && window.VoiceNoteNative.pickVaultFolder) {
+        window.VoiceNoteNative.pickVaultFolder();
+      } else {
+        toast('只有手机 App 里能选择文件夹');
+      }
     }
     if (act === 'reorganize') {
       const order = ['general', 'meeting', 'study', 'idea'];

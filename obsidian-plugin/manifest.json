@@ -1,0 +1,10 @@
+{
+  "id": "yinnote-bridge",
+  "name": "拾音笔记导入",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "接收拾音笔记 App 发出的 obsidian://yinnote 链接，直接在库里创建录音笔记（含属性、标签、原始转写）",
+  "author": "拾音笔记",
+  "authorUrl": "https://github.com/leyuan667/yinnote",
+  "isDesktopOnly": false
+}

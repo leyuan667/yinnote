@@ -24,7 +24,7 @@ $platform = Join-Path $SdkRoot 'platforms\android-34\android.jar'
 foreach ($f in @("$bt\aapt2.exe", "$bt\zipalign.exe", "$bt\apksigner.bat", "$bt\d8.bat", $platform)) {
   if (-not (Test-Path $f)) { throw "缺少构建组件：$f" }
 }
-if (-not $Out) { $Out = Join-Path $app 'dist\VoiceNote-2.0.apk' }
+if (-not $Out) { $Out = Join-Path $app 'dist\VoiceNote-2.3.apk' }
 
 Write-Host "JDK      : $JdkHome"
 Write-Host "BuildTool: $bt"
@@ -37,6 +37,17 @@ if (Test-Path "$app\public") {
   Copy-Item "$app\public\*" "$build\assets\www" -Recurse -Force
   Write-Host "网页资源：$((Get-ChildItem "$build\assets\www" -Recurse -File).Count) 个文件"
 }
+
+# ---------- Obsidian 插件（装进 assets，App 内一键写入用户库） ----------
+$pluginSrc = Join-Path $app 'obsidian-plugin'
+if (-not (Test-Path $pluginSrc)) { throw "缺少插件目录：$pluginSrc" }
+New-Item -ItemType Directory -Path "$build\assets\plugin" -Force | Out-Null
+foreach ($n in @('main.js', 'manifest.json')) {
+  $pf = Join-Path $pluginSrc $n
+  if (-not (Test-Path $pf)) { throw "缺少插件文件：$pf" }
+  Copy-Item $pf "$build\assets\plugin" -Force
+}
+Write-Host "Obsidian 插件：$((Get-ChildItem "$build\assets\plugin" -File).Count) 个文件"
 
 # ---------- native 库 ----------
 $jniSrc = Join-Path $app 'android\jniLibs\arm64-v8a'

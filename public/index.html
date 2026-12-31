@@ -120,6 +120,15 @@
         <button class="pill wide" id="testCfg">测试连接</button>
       </div>
 
+      <div class="list-head" style="margin-top:28px"><h2>Obsidian</h2></div>
+      <div class="panel">
+        <p class="fh" id="obsState">插件没装：现在只能“写入文件夹”方式存笔记</p>
+        <div class="btn-row" style="margin-bottom:0">
+          <button class="pill primary wide" id="installPlugin">一键装插件</button>
+          <button class="pill wide" id="pickVault">选笔记文件夹</button>
+        </div>
+      </div>
+
       <div class="panel" id="howto">
         <h3>怎么拿到 Key</h3>
         <ol>
@@ -159,6 +168,10 @@
   </div>
   <div class="sheet-body" id="detailBody"></div>
   <div class="sheet-menu" id="detailMenu" hidden>
+    <button data-act="import">存入 Obsidian（经插件）</button>
+    <button data-act="importfile">存入 Obsidian（写入文件夹）</button>
+    <button data-act="share">分享成文本给其他应用</button>
+    <button data-act="vault">选择 / 更换 Obsidian 文件夹</button>
     <button data-act="copy">复制全文</button>
     <button data-act="export">导出 Markdown</button>
     <button data-act="reorganize">用另一种模板重新整理</button>
@@ -168,6 +181,6 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="/app.js?v=12"></script>
+<script src="/app.js?v=16"></script>
 </body>
 </html>

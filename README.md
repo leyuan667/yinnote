@@ -183,6 +183,45 @@ powershell -ExecutionPolicy Bypass -File android-v2\build-apk.ps1
 
 准确率偏低的直接原因是 demo 的「模拟流式」把音频按固定 1.7 秒切块，块边界落在词中间。真正做长录音要改成 VAD 断句 + 非流式整段识别，误差会明显更小。
 
+## 存进 Obsidian
+
+Obsidian 1.x 的「接收分享」只认图片 / 音频 / 视频 / PDF，纯文本分享过去只会打开它、不会建笔记（实测 Obsidian 1.14.4，`md.obsidian` 的 SEND 声明里没有 `text/*`）。所以 App 改成把 `.md` 直接写进库，两条路，都在笔记详情页：
+
+**A. 经插件（不占存储权限，推荐）**
+1. App → 设置 → Obsidian → 点「一键装插件」，在弹出的目录选择器里选**库的根目录**（就是能看到 `01 知识库` 的那一层），确认一次授权；
+2. 插件文件（内置在 APK 里，约 4 KB）会自己写好 `.obsidian/plugins/yinnote-bridge/main.js`、`manifest.json`，并把 id 登记进 `.obsidian/community-plugins.json`；
+3. 打开 Obsidian → 设置 → 第三方插件 → 关掉安全模式 → 打开「拾音笔记导入」的开关（只需这一次）；
+4. App 里点「存入 Obsidian」→ Obsidian 在插件设置的文件夹（默认 `01 知识库`）里建好笔记，右下角提示存到哪，重名自动加 ` 2`。
+
+不想让 App 写插件？手动也行：把 [`obsidian-plugin/`](obsidian-plugin/) 里的两个文件放进 `<库>/.obsidian/plugins/yinnote-bridge/`，再走第 3 步。
+
+原理：App 发 `obsidian://yinnote?t=标题&d=base64url(正文)`，插件解码后调 `vault.create()`，全程不碰文件系统权限。
+
+**B. 写入文件夹（不装插件也能用）**
+第一次点会在系统里选一次库内文件夹（SAF 授权，之后长期有效），以后一键直接落盘。
+
+写进库的笔记长这样——frontmatter 会变成 Obsidian 属性，关键词变成标签，原始转写折叠在 callout 里：
+
+~~~markdown
+---
+title: 讲解基神经网络
+created: 2026-12-31 20:53
+source: 拾音笔记
+template: 通用笔记
+duration: 00:32
+tags: [CNN, 池化]
+---
+# 讲解基神经网络
+
+## 摘要
+...
+
+> [!note]- 原始转写
+> ...
+~~~
+
+限制：一次一篇；音频不进库（只有文字）。
+
 ## 10. 现状说明
 - APK 已自带端上识别（SenseVoice int8 + Silero VAD）与本地整理，**不联网也能录能出笔记**；电脑服务只在想用云端大模型整理时才需要；
 - App 内录音走原生 `AudioRecord` + 前台服务（`microphone` 类型），**锁屏、切后台、挂网课都能持续录**；
