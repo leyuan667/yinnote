@@ -9,15 +9,15 @@
 
 | 文件 | 说明 |
 |---|---|
-| [YinNote-2.5.apk](https://github.com/leyuan667/yinnote/releases/latest/download/YinNote-2.5.apk) | 265 MB，Android 7.0+，**模型已内置，装完即用** |
-| [build-assets.zip](https://github.com/leyuan667/yinnote/releases/latest/download/build-assets.zip) | 自行构建 APK 才需要（模型 + 原生库） |
+| [YinNote-2.5.apk](https://github.com/leyuan667/yinnote/releases/latest/download/VoiceNote-2.5.apk) | 265 MB，Android 7.0+，**模型已内置，装完即用** |
+| [build-assets.zip](https://github.com/leyuan667/yinnote/releases/download/v2.0/build-assets.zip) | 自行构建 APK 才需要（模型 + 原生库） |
 
 装法：手机浏览器打开上面的 APK 链接下载 → 点开安装（首次需允许「未知来源」）→ 打开后等几十秒解包模型 → 直接录。
 
 **2.5 新增**：录音页的「选音频文件 / 手机录音机导入」走端上模型识别——导入 mp3/m4a/amr/wav 后不再需要电脑服务（此前这条路径必须填服务地址，现在完全离线）；同时去掉「不联网、不花钱」和「先填电脑服务地址」两处提示，首屏直接落在录音页。
 
 国内直连 GitHub 慢的话，把链接前面加上 `https://gh-proxy.com/` 走加速镜像：
-`https://gh-proxy.com/https://github.com/leyuan667/yinnote/releases/download/v2.5/YinNote-2.5.apk`
+`https://gh-proxy.com/https://github.com/leyuan667/yinnote/releases/download/v2.5/VoiceNote-2.5.apk`
 
 <img src="screenshots/15-拾音笔记-首页笔记.jpg" width="360" alt="拾音笔记录音页与自动生成的笔记">
 
