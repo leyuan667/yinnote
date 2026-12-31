@@ -20,3 +20,4 @@ Thumbs.db
 
 # 本地工具二进制（自己放 ffmpeg.exe 到 tools/ 即可）
 tools/*.exe
+dist/*.zip

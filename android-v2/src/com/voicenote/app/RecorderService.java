@@ -166,7 +166,13 @@ public class RecorderService extends Service {
                 @Override
                 public void onSentence(String text) {
                     RecorderBus.append(text);
-                    updateNotification("录音中 · 已识别 " + RecorderBus.sentenceCount + " 句");
+                }
+
+                @Override
+                public void onSentenceTagged(String text, String tag, int speakers, float mainShare, int seq) {
+                    RecorderBus.append(text, tag, speakers, mainShare, seq);
+                    updateNotification("录音中 · 已识别 " + RecorderBus.sentenceCount + " 句"
+                            + (speakers > 1 ? " · " + speakers + " 个说话人" : ""));
                 }
 
                 @Override
@@ -235,10 +241,23 @@ public class RecorderService extends Service {
                     }
 
                     @Override
+                    public void onSentenceTagged(String text, String tag, int speakers, float mainShare, int seq) {
+                        RecorderBus.append(text, tag, speakers, mainShare, seq);
+                    }
+
+                    @Override
                     public void onError(String message) {
                         RecorderBus.lastError = message;
                     }
                 });
+                // 用整段录音做一次全局重聚类，修正开头把学生当成主讲的误判
+                try {
+                    java.util.Map<Integer, String> tags = engine.finalizeSpeakers();
+                    if (tags != null && !tags.isEmpty()) {
+                        RecorderBus.retag(tags, engine.finalShare());
+                    }
+                } catch (Throwable ignore) {
+                }
                 engine.release();
             }
             File f = recorder == null ? null : recorder.getFile();
@@ -247,6 +266,73 @@ public class RecorderService extends Service {
             stopForeground(true);
             stopSelf();
         }, "vn-stop").start();
+    }
+
+    /**
+     * 导入已有音频：和录音走同一套端上识别 + 说话人区分，完全不依赖电脑服务。
+     * 完成后 RecorderBus.done(...) 会把结果交给网页生成笔记。
+     */
+    static void importFile(final android.content.Context ctx, final File src, final Runnable onDone) {
+        new Thread(() -> {
+            try {
+                RecorderBus.reset();
+                RecorderBus.recording = true;
+                RecorderBus.state("正在解码音频…");
+                float[] pcm = AudioImport.decode(src);
+                int peak = 0;
+                for (float v : pcm) {
+                    int a = (int) (Math.abs(v) * 1000);
+                    if (a > peak) peak = a;
+                }
+                android.util.Log.i("VNSPK", "导入解码：样本=" + pcm.length + " 峰值千分=" + peak);
+                File wav = AudioImport.writeWav(new File(ctx.getCacheDir(), "imported"),
+                        "import-" + System.currentTimeMillis() + ".wav", pcm);
+                RecorderBus.state("正在准备离线模型…");
+                AsrEngine.ensureModel(ctx, pct -> RecorderBus.state("准备离线模型 " + pct + "%"));
+                RecorderBus.state("正在加载模型…");
+                AsrEngine engine = new AsrEngine(ctx);
+                engine.init();
+                AsrEngine.Listener l = new AsrEngine.Listener() {
+                    @Override
+                    public void onSentence(String text) {
+                        RecorderBus.append(text);
+                    }
+
+                    @Override
+                    public void onSentenceTagged(String text, String tag, int speakers, float mainShare, int seq) {
+                        RecorderBus.append(text, tag, speakers, mainShare, seq);
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        RecorderBus.lastError = message;
+                    }
+                };
+                int step = 512;
+                for (int i = 0; i + step <= pcm.length; i += step) {
+                    float[] f = new float[step];
+                    System.arraycopy(pcm, i, f, 0, step);
+                    engine.feed(f, l);
+                }
+                engine.flush(l);
+                try {
+                    java.util.Map<Integer, String> tags = engine.finalizeSpeakers();
+                    if (tags != null && !tags.isEmpty()) {
+                        RecorderBus.retag(tags, engine.finalShare());
+                    }
+                } catch (Throwable ignore) {
+                }
+                engine.release();
+                RecorderBus.recording = false;
+                RecorderBus.done(wav.getAbsolutePath(), RecorderBus.lastError);
+            } catch (Throwable t) {
+                RecorderBus.recording = false;
+                RecorderBus.lastError = "导入识别失败：" + t;
+                RecorderBus.done(null, RecorderBus.lastError);
+            } finally {
+                if (onDone != null) onDone.run();
+            }
+        }, "vn-import").start();
     }
 
     private void releaseWake() {

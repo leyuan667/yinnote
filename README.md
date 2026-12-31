@@ -9,22 +9,24 @@
 
 | 文件 | 说明 |
 |---|---|
-| [YinNote-2.0.apk](https://github.com/leyuan667/yinnote/releases/latest/download/YinNote-2.0.apk) | 238 MB，Android 7.0+，**模型已内置，装完即用** |
+| [YinNote-2.5.apk](https://github.com/leyuan667/yinnote/releases/latest/download/YinNote-2.5.apk) | 265 MB，Android 7.0+，**模型已内置，装完即用** |
 | [build-assets.zip](https://github.com/leyuan667/yinnote/releases/latest/download/build-assets.zip) | 自行构建 APK 才需要（模型 + 原生库） |
 
 装法：手机浏览器打开上面的 APK 链接下载 → 点开安装（首次需允许「未知来源」）→ 打开后等几十秒解包模型 → 直接录。
 
+**2.5 新增**：录音页的「选音频文件 / 手机录音机导入」走端上模型识别——导入 mp3/m4a/amr/wav 后不再需要电脑服务（此前这条路径必须填服务地址，现在完全离线）；同时去掉「不联网、不花钱」和「先填电脑服务地址」两处提示，首屏直接落在录音页。
+
 国内直连 GitHub 慢的话，把链接前面加上 `https://gh-proxy.com/` 走加速镜像：
-`https://gh-proxy.com/https://github.com/leyuan667/yinnote/releases/download/v2.0/YinNote-2.0.apk`
+`https://gh-proxy.com/https://github.com/leyuan667/yinnote/releases/download/v2.5/YinNote-2.5.apk`
 
 <img src="screenshots/15-拾音笔记-首页笔记.jpg" width="360" alt="拾音笔记录音页与自动生成的笔记">
 
-主推形态：**Android APK（`dist/VoiceNote-2.0.apk`，238MB）**——语音识别模型和整理逻辑都装在手机里，
+主推形态：**Android APK（`dist/VoiceNote-2.5.apk`，265MB）**——语音识别模型和整理逻辑都装在手机里，
 **不填 Key、不连电脑也能录能出笔记**。
 
 | 形态 | 适合 | 怎么开始 |
 |---|---|---|
-| **Android APK**（2.0，模型内置） | 想要能直接用的 App、离线识别、后台挂网课 | 装到手机 → 直接用 |
+| **Android APK**（2.5，模型内置） | 想要能直接用的 App、离线识别、后台挂网课 | 装到手机 → 直接用 |
 | **手机浏览器 / PWA** | 不想装东西、临时体验 | 电脑跑 `启动.bat`，手机打开 `http://电脑IP:3000` |
 
 > APK：识别走端上 sherpa-onnx + SenseVoice，整理走本地规则引擎，全程离线；在设置里填了电脑服务地址 + API Key 后，整理自动升级为云端大模型。
@@ -42,18 +44,18 @@
 
 ## 2. 装 APK 到手机
 
-APK 在 `dist/VoiceNote-2.0.apk`（238 MB，Android 7.0 以上；体积大是因为模型内置）。
+APK 在 `dist/VoiceNote-2.5.apk`（265 MB，Android 7.0 以上；体积大是因为模型内置）。
 
 **装法任选**：
 
 - 微信/QQ 传文件到手机 → 点击安装（第一次要允许「未知来源」）；
 - 数据线连电脑，用 adb：
   ```
-  C:\Users\ABC\android-build\sdk\platform-tools\adb.exe install -r dist\VoiceNote-2.0.apk
+  C:\Users\ABC\android-build\sdk\platform-tools\adb.exe install -r dist\VoiceNote-2.5.apk
   ```
 - 上传到网盘再下载安装。
 
-**装好后第一次打开**：首次启动会先在后台解包端上模型（约 240 MB，几十秒，画面上显示进度），解完就能录。
+**装好后第一次打开**：首次启动会先在后台解包端上模型（约 265 MB，几十秒，画面上显示进度），解完就能录。
 
 - 直接录就行：识别和整理都在手机本地完成，不需要电脑、不需要 Key；
 - 想让笔记质量更高：在「设置」里填电脑服务地址（`启动.bat` 打印的那串）和硅基流动 API Key（见第 4 节），整理会自动改用 Qwen 大模型。
@@ -151,7 +153,7 @@ set PART_SECONDS=600
 工具链已经装好：JDK 17（`C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`）+
 Android SDK（`C:\Users\ABC\android-build\sdk`，含 build-tools 34.0.0、platforms;android-34、platform-tools）。
 
-改了 `public/` 里的页面，双击 **`重新打包APK.bat`** 即可重新生成 `dist\VoiceNote-2.0.apk`。
+改了 `public/` 里的页面，双击 **`重新打包APK.bat`** 即可重新生成 `dist\VoiceNote-2.5.apk`。
 或者手动：
 
 ```
@@ -182,6 +184,18 @@ powershell -ExecutionPolicy Bypass -File android-v2\build-apk.ps1
 | 后台录音 | demo 只申请 RECORD_AUDIO，**没有前台服务**，切后台/锁屏录音会被掐 |
 
 准确率偏低的直接原因是 demo 的「模拟流式」把音频按固定 1.7 秒切块，块边界落在词中间。真正做长录音要改成 VAD 断句 + 非流式整段识别，误差会明显更小。
+
+## 只记主讲人说的话（说话人区分）
+
+教室、会议室里总有人插话，还有椅子响、隔壁说话。v2.4 起 App 会判断每句话是谁在说：
+
+- 每个语音段抽一次声纹（3D-Speaker campplus 中文 16k 模型，**内置在安装包里**，约 27 MB），在线聚成最多 4 个「声音」；
+- **累计说话时长最长的那个声音就是主讲人**——上课时老师一定说得最多，不用提前指定谁讲；
+- 主讲人的话进笔记正文，摘要 / 要点 / 待办只从这些句子里出；其他人的可识别语音单独收在「其他人 / 杂音」里，默认折叠；
+- 详情页顶部会显示「2 个说话人，主讲占 83%」，录音过程中也会实时提示忽略了几句；
+- 导出 / 存进 Obsidian 时，其他人那段写成 `> [!quote]-` 折叠块，frontmatter 多两个字段：`speakers`、`main_share`。
+
+细节：短于 0.8 秒的句子声纹不可靠，会沿用上一句的归属（避免一声「嗯」把标签打飞）；如果安装包里少了声纹模型，会自动退回"全部当主讲人"，识别本身不受影响。
 
 ## 存进 Obsidian
 
@@ -253,7 +267,7 @@ voice-note-app/
 ├─ android/                 # 只作资源库：模型、jniLibs、备用 keystore（不要删 models/jniLibs）
 │  ├─ models/sense-voice/   # SenseVoice int8 + tokens.txt + silero_vad.onnx
 │  └─ jniLibs/arm64-v8a/    # libonnxruntime.so + libsherpa-onnx-jni.so
-├─ dist/VoiceNote-2.0.apk   # 装到手机上的成品
+├─ dist/VoiceNote-2.5.apk   # 装到手机上的成品
 └─ screenshots/             # 界面截图
 ```
 
@@ -263,7 +277,7 @@ voice-note-app/
 
 ## v2：真机 APK（原生录音 + 端上识别 + 前台服务）
 
-`android-v2/` 是纯命令行构建的原生工程，产出 `dist/VoiceNote-2.0.apk`（238MB，包名 `com.voicenote.app`）。
+`android-v2/` 是纯命令行构建的原生工程，产出 `dist/VoiceNote-2.5.apk`（265MB，包名 `com.voicenote.app`）。
 
 **它和 v1 的区别**：录音不再走网页 MediaRecorder，而是原生 `AudioRecord` + 前台服务（`foregroundServiceType=microphone`），所以**锁屏、切后台、挂网课都能持续录音**；识别用端上 `sherpa-onnx + SenseVoice int8 + Silero VAD` 逐句出字，录音文件同时落盘为 WAV。
 
@@ -279,9 +293,9 @@ pwsh -NoProfile -File voice-note-app\android-v2\build-apk.ps1
 
 ### 模型解包（已内置，安装即用）
 
-三个模型文件（`model.int8.onnx` 239MB + `tokens.txt` + `silero_vad.onnx`）已经打进 APK 的 `assets/models/sense-voice/`，安装包因此约 238MB。首次启动或首次点录音时，`AsrEngine.ensureModel()` 会自动解包到 `/data/data/com.voicenote.app/files/models/sense-voice/`，画面上会显示「准备离线模型 45%」的进度。
+三个模型文件（`model.int8.onnx` 239MB + `tokens.txt` + `silero_vad.onnx`）已经打进 APK 的 `assets/models/sense-voice/`，安装包因此约 265MB。首次启动或首次点录音时，`AsrEngine.ensureModel()` 会自动解包到 `/data/data/com.voicenote.app/files/models/sense-voice/`，画面上会显示「准备离线模型 45%」的进度。
 
-**存储占用**：APK 238MB + 解包后约 240MB ≈ 480MB，卸载时一并清掉。
+**存储占用**：APK 265MB + 解包后约 240MB ≈ 480MB，卸载时一并清掉。
 
 > 打包关键点：assets 里的模型条目必须**不压缩**（`build-apk.ps1` 已按扩展名强制 NoCompression），否则 `AssetManager.openFd()` 拿不到文件长度；判断"安装包里有没有这个模型"只能用 `assets.open()` 是否抛异常，不能拿长度是否为 0 当缺失——早期版本正是这样误报「安装包里缺少模型：tokens.txt」。
 
@@ -296,7 +310,7 @@ pwsh -NoProfile -File voice-note-app\android-v2\build-apk.ps1
 
 ### 已知限制
 
-- 安装包 238MB，首次安装和首启解包各需要几十秒；APK + 解包后的模型共占约 480MB。
+- 安装包 265MB，首次安装和首启解包各需要几十秒；APK + 解包后的模型共占约 480MB。
 - 正式版已关闭 `debuggable`，`run-as` 不可用；要抓内部文件得用临时开 debuggable 的调试包。
 - 端上识别偶有同音字错（CNN→DNN、准确率→总确率），外放拾音时更明显。
 - 整理默认走端上规则式抽取；想要更强的归纳改写，在设置里填电脑地址 + API Key，让 Qwen 来做。

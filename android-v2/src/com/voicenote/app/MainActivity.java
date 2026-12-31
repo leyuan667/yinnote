@@ -483,7 +483,7 @@ public class MainActivity extends Activity implements RecorderBus.Sink {
 
         @JavascriptInterface
         public String version() {
-            return "2.3";
+            return "2.5";
         }
 
         @JavascriptInterface
@@ -491,9 +491,72 @@ public class MainActivity extends Activity implements RecorderBus.Sink {
             return RecorderBus.recording;
         }
 
+        /**
+         * 导入音频文件走端上模型：网页把文件字节以 base64 交过来，原生解码后
+         * 用同一套 SenseVoice + 说话人区分跑一遍，结束再回调 __vnOnDone 生成笔记。
+         * 这样没网、没配电脑服务也能导入。
+         */
+        @JavascriptInterface
+        public void asrFile(final String base64, final String name) {
+            new Thread(() -> {
+                try {
+                    if (RecorderBus.recording) {
+                        callJs("window.__vnImportFail&&window.__vnImportFail('正在录音，先停下再导入');");
+                        return;
+                    }
+                    byte[] raw = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
+                    java.io.File dir = new java.io.File(getCacheDir(), "imported");
+                    if (!dir.exists()) dir.mkdirs();
+                    String safe = (name == null || name.trim().isEmpty()) ? "import" : name.replaceAll("[^\\w.\\u4e00-\\u9fa5-]", "_");
+                    java.io.File src = new java.io.File(dir, "src-" + System.currentTimeMillis() + "-" + safe);
+                    java.io.FileOutputStream o = new java.io.FileOutputStream(src);
+                    try {
+                        o.write(raw);
+                    } finally {
+                        o.close();
+                    }
+                    RecorderService.importFile(MainActivity.this, src, () ->
+                            callJs("window.__vnImportDone&&window.__vnImportDone();"));
+                } catch (Throwable t) {
+                    callJs("window.__vnImportFail&&window.__vnImportFail(" + JSONObject.quote("导入失败：" + t) + ");");
+                }
+            }, "vn-import-bridge").start();
+        }
+
         @JavascriptInterface
         public String currentText() {
             return RecorderBus.fullText;
+        }
+
+        /** 其他人/杂音里的语音，单独一条流 */
+        @JavascriptInterface
+        public String otherText() {
+            return RecorderBus.otherText;
+        }
+
+        /** 两个人同时在说的句子（重叠），内容和主讲混在一起，只单独提示 */
+        @JavascriptInterface
+        public String mixedText() {
+            return RecorderBus.mixedText;
+        }
+
+        /** 句子流水（带时间戳和说话人），前端用来把提问和回应配对做对比 */
+        @JavascriptInterface
+        public String lines() {
+            return RecorderBus.linesJson();
+        }
+
+        /** {"speakers":2,"mainShare":0.83} */
+        @JavascriptInterface
+        public String speakerStats() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("speakers", RecorderBus.speakers);
+                o.put("mainShare", RecorderBus.mainShare);
+                return o.toString();
+            } catch (Throwable t) {
+                return "{\"speakers\":1,\"mainShare\":1}";
+            }
         }
 
         @JavascriptInterface
@@ -667,7 +730,14 @@ public class MainActivity extends Activity implements RecorderBus.Sink {
 
     @Override
     public void onSentence(String fullText, int count) {
-        callJs("window.__vnOnSentence&&window.__vnOnSentence(" + JSONObject.quote(fullText) + "," + count + ");");
+        callJs("window.__vnOnSentence&&window.__vnOnSentence(" + JSONObject.quote(fullText) + "," + count
+                + "," + RecorderBus.speakers + "," + String.format(java.util.Locale.US, "%.3f", RecorderBus.mainShare) + ");");
+    }
+
+    @Override
+    public void onOther(String otherText, int speakers, float mainShare) {
+        callJs("window.__vnOnOther&&window.__vnOnOther(" + JSONObject.quote(otherText) + "," + speakers
+                + "," + String.format(java.util.Locale.US, "%.3f", mainShare) + ");");
     }
 
     @Override
@@ -679,7 +749,11 @@ public class MainActivity extends Activity implements RecorderBus.Sink {
     public void onDone(String fullText, String wavPath, String error) {
         callJs("window.__vnOnDone&&window.__vnOnDone(" + JSONObject.quote(fullText == null ? "" : fullText)
                 + "," + JSONObject.quote(wavPath == null ? "" : wavPath)
-                + "," + JSONObject.quote(error == null ? "" : error) + ");");
+                + "," + JSONObject.quote(error == null ? "" : error)
+                + "," + JSONObject.quote(RecorderBus.otherText == null ? "" : RecorderBus.otherText)
+                + "," + RecorderBus.speakers
+                + "," + String.format(java.util.Locale.US, "%.3f", RecorderBus.mainShare)
+                + "," + JSONObject.quote(RecorderBus.mixedText == null ? "" : RecorderBus.mixedText) + ");");
     }
 
     @Override

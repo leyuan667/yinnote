@@ -77,6 +77,10 @@
       'source: 拾音笔记',
       'template: ' + (TPL_LABEL[note.template] || '通用笔记')];
     if (note.durationMs) lines.push('duration: ' + fmtClock(note.durationMs));
+    if (note.speakers > 1) {
+      lines.push('speakers: ' + note.speakers);
+      lines.push('main_share: ' + Math.round((note.mainShare || 1) * 100) + '%');
+    }
     if (tags.length) lines.push('tags: [' + tags.join(', ') + ']');
     lines.push('---', '');
 
@@ -84,7 +88,17 @@
     const transcript = (note.transcript || '').trim();
     let out = lines.join('\n') + (body || '> 还没有整理，下面只有转写原文。');
     if (transcript) {
-      out += '\n\n> [!note]- 原始转写\n' + transcript.split('\n').map((l) => '> ' + l).join('\n');
+      out += '\n\n> [!note]- 主讲人原始转写\n' + transcript.split('\n').map((l) => '> ' + l).join('\n');
+    }
+    const others = (note.otherText || '').trim();
+    if (others) {
+      out += '\n\n> [!quote]- 其他人 / 环境声里的语音（未计入要点）\n'
+        + others.split('\n').map((l) => '> ' + l).join('\n');
+    }
+    const mixed = (note.mixedText || '').trim();
+    if (mixed) {
+      out += '\n\n> [!warning]- 重叠说话：两人同时开口（内容混杂，未计入要点）\n'
+        + mixed.split('\n').map((l) => '> ' + l).join('\n');
     }
     return out + '\n';
   }
@@ -470,9 +484,24 @@
   /* 原生录音通道（APK 里才有）：前台服务 + 端上识别，可锁屏/切后台 */
   const NATIVE = !!(window.VoiceNoteNative && window.VoiceNoteNative.start);
 
-  window.__vnOnSentence = function (fullText, count) {
+  window.__vnOnSentence = function (fullText, count, speakers, mainShare) {
     const el = $('#recHint');
-    if (el) el.textContent = `端上识别中 · 已得 ${count} 句（可锁屏）`;
+    if (el) {
+      const spk = speakers > 1
+        ? ` · ${speakers} 个说话人，主讲占 ${Math.round((mainShare || 1) * 100)}%`
+        : '';
+      el.textContent = `端上识别中 · 主讲人已得 ${count} 句${spk}（可锁屏）`;
+    }
+  };
+
+  // 其他人/杂音里的语音：只提示数量，不混进主讲人的转写
+  window.__vnOnOther = function (otherText, speakers, mainShare) {
+    const el = $('#otherHint');
+    if (!el) return;
+    const n = (otherText || '').split('\n').filter((x) => x.trim()).length;
+    if (!n) { el.hidden = true; return; }
+    el.hidden = false;
+    el.textContent = `已忽略 ${n} 句其他人/杂音（识别到 ${speakers} 个声音，主讲占 ${Math.round((mainShare || 1) * 100)}%）`;
   };
 
   window.__vnOnState = function (state) {
@@ -482,13 +511,23 @@
     if (rec.native || state.indexOf('模型') >= 0) el.textContent = state;
   };
 
-  window.__vnOnDone = async function (text, wavPath, error) {
+  window.__vnOnDone = async function (text, wavPath, error, otherText, speakers, mainShare, mixedText) {
     try {
-      console.log('__vnOnDone len=', (text || '').length, 'err=', error || '-');
       rec.native = false;
       cleanupRec();
       if (error) { toast(error, 4200); return; }
-      const clean = (text || '').trim();
+      let lines = [];
+      try {
+        if (window.VoiceNoteNative && window.VoiceNoteNative.lines) {
+          lines = JSON.parse(window.VoiceNoteNative.lines() || '[]');
+        }
+      } catch (e) { lines = []; }
+      let clean = (text || '').trim();
+      if (clean.length < 2 && lines.length) {
+        // 极端情况：全被判成重叠/他人，别把整段录音丢掉，退化成全部文本
+        clean = lines.map((l) => l.text || '').join('\n').trim();
+      }
+      console.log('__vnOnDone len=', clean.length, 'other=', (otherText || '').length, 'mixed=', (mixedText || '').length, 'err=', error || '-');
       if (clean.length < 2) { toast('没有识别到内容，再说一次试试', 3600); return; }
       const dur = rec.elapsed || 0;
       const note = {
@@ -500,6 +539,11 @@
         summary: '',
         keywords: [],
         transcript: clean,
+        otherText: (otherText || '').trim(),
+        mixedText: (mixedText || '').trim(),
+        lines,
+        speakers: speakers || 1,
+        mainShare: mainShare || 1,
         markdown: '',
         status: 'transcribed',
         mime: 'audio/wav',
@@ -665,6 +709,8 @@
     $('#recCard').classList.remove('recording');
     $('#recSide').hidden = true;
     $('#recHint').textContent = '点一下，开始说话';
+    const oh = $('#otherHint');
+    if (oh) { oh.hidden = true; oh.textContent = ''; }
     $$('#wave i').forEach((b) => (b.style.height = '4px'));
   }
 
@@ -708,15 +754,48 @@
   $('#micImport').addEventListener('click', () => $('#micInput').click());
   $('#fileImport').addEventListener('click', () => $('#fileInput').click());
 
+  function readBase64(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => {
+        const s = String(r.result || '');
+        const i = s.indexOf(',');
+        if (i < 0) { reject(new Error('读取文件失败')); return; }
+        resolve(s.slice(i + 1));
+      };
+      r.onerror = () => reject(new Error('读取文件失败'));
+      r.readAsDataURL(file);
+    });
+  }
+
   async function onFilePicked(e) {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!file) return;
+    const nativeImport = !!(window.VoiceNoteNative && window.VoiceNoteNative.asrFile);
+    if (nativeImport) {
+      // 端上模型直接识别，不连电脑、不走服务器
+      if (file.size > 200 * 1024 * 1024) { toast('文件超过 200MB，请先裁剪一段再导入', 3600); return; }
+      const dur = await probeDuration(file);
+      rec.elapsed = dur || 0;
+      toast(`正在用手机本地模型识别 ${(file.size / 1048576).toFixed(1)}MB 音频`, 3000);
+      try {
+        const b64 = await readBase64(file);
+        await new Promise((resolve, reject) => {
+          window.__vnImportDone = () => { window.__vnImportDone = null; window.__vnImportFail = null; resolve(); };
+          window.__vnImportFail = (m) => { window.__vnImportDone = null; window.__vnImportFail = null; reject(new Error(m)); };
+          window.VoiceNoteNative.asrFile(b64, file.name);
+        });
+      } catch (err) {
+        toast(String((err && err.message) || err), 4200);
+      }
+      return;
+    }
     if (file.size > 400 * 1024 * 1024) { toast('文件超过 400MB，请先裁剪一段再导入', 3600); return; }
     const mb = (file.size / 1048576).toFixed(1);
     if (file.size > 60 * 1024 * 1024) toast(`这是 ${mb}MB 的长录音，上传和切段会慢一些`, 3000);
-    const dur = await probeDuration(file);
-    const note = await createDraft(file, dur);
+    const dur2 = await probeDuration(file);
+    const note = await createDraft(file, dur2);
     note.sizeBytes = file.size;
     await saveNote(note);
     toast('已导入，正在整理');
@@ -825,7 +904,7 @@
         note.markdown = md2;
         paintStreaming(md2);
         note.progress = null;
-        note.markdown = md2.trim();
+        note.markdown = (md2.trim() + interactionSection(note)).trim();
         note.title = deriveTitle(md2, note.transcript);
         note.summary = deriveSummary(md2);
         note.keywords = parseKeywords(md2);
@@ -833,7 +912,6 @@
         note.engine = 'local';
         await saveNote(note);
         renderDraft();
-        toast('已用本地整理（不联网、不花钱）；填了 API Key 就会用云端大模型');
         return;
       }
 
@@ -846,7 +924,7 @@
       });
       note.progress = null;
 
-      note.markdown = md.trim();
+      note.markdown = (md.trim() + interactionSection(note)).trim();
       note.title = deriveTitle(md, note.transcript);
       note.summary = deriveSummary(md);
       note.keywords = parseKeywords(md);
@@ -1059,6 +1137,70 @@
     if (!who && !when) return null;
     const text = s.replace(/(我|你|他|她)$/, '').slice(0, 42).replace(/[\s，,、。]+$/, '');
     return { text, who, when };
+  }
+
+  /* --------------------- 其他人说了什么：对比与总结 --------------------- */
+
+  const ASK_PAT = /(吗|呢|是不是|为什么|怎么|啥|什么|能不能|可不可以|可以吗|对吧|请问|问一下|不懂|没听懂|有问题|不懂|讲一遍|再说|？)/;
+
+  // 把「其他人的发言」和「主讲人最近的回应」配对，只留和主讲内容相关的；
+  // 闲聊、噪声这类不相关的直接计数丢弃，不进笔记。
+  function interactionSection(note) {
+    const lines = Array.isArray(note && note.lines) ? note.lines : [];
+    if (!lines.length) return '';
+    // mixed 是「主讲和另一个人同时说话」的段，内容混在一起，既不算主讲也不算他人
+    const mainLines = lines.filter((l) => l && l.tag === 'main' && l.text);
+    const otherLines = lines.filter((l) => l && l.tag === 'other' && l.text);
+    const mixedLines = lines.filter((l) => l && l.tag === 'mixed' && l.text);
+    if (!otherLines.length && !mixedLines.length) return '';
+
+    const kws = (note.keywords && note.keywords.length)
+      ? note.keywords
+      : localKeywords(note.transcript || '', splitSentences(note.transcript || ''));
+
+    const items = [];
+    let ignored = 0;
+    otherLines.forEach((o) => {
+      const t = String(o.text || '').trim();
+      const sec = Number(o.t) || 0;
+      if (t.length < 4) { ignored++; return; }                    // 一声「嗯」「啊」不算内容
+      const hits = kws.filter((k) => k && t.indexOf(k) >= 0).length;
+      const ask = ASK_PAT.test(t);
+      if (!ask && hits < 2) { ignored++; return; }                 // 和主讲内容无关的闲聊/噪声
+
+      const after = mainLines.find((m) => Number(m.t) >= sec && Number(m.t) - sec <= 15);
+      const before = mainLines.slice().reverse().find((m) => Number(m.t) <= sec && sec - Number(m.t) <= 12);
+      const resp = after || before || null;
+      items.push({ sec, ask, who: t, resp: resp ? String(resp.text || '') : '' });
+    });
+
+    if (!items.length && !ignored && !mixedLines.length) return '';
+    const out = ['', '## 互动与对比'];
+    const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
+
+    if (items.length) {
+      items.slice(0, 8).forEach((it) => {
+        const stamp = fmtClock(Math.round(it.sec * 1000));
+        const q = clip(it.who, 58);
+        const r = it.resp ? clip(it.resp, 58) : '（主讲没有直接回应）';
+        out.push(`- \`${stamp}\` 其他人：「${q}」 → 主讲：「${r}」`);
+      });
+      const unanswered = items.filter((it) => it.ask && !it.resp).length;
+      if (unanswered) out.push('', `> 其中 ${unanswered} 个提问没有听到主讲人的回应，可能需要补讲。`);
+    } else {
+      out.push('- 这段里其他人的声音都和主讲内容无关（闲聊、噪声），已忽略。');
+    }
+    if (ignored) out.push('', `> 另有 ${ignored} 句杂音 / 无关发言被丢弃，没有进笔记。`);
+
+    if (mixedLines.length) {
+      out.push('', '### 重叠说话（两人同时开口）');
+      out.push(`- 有 ${mixedLines.length} 句是主讲和另一个人同时说话，声音叠在一起、内容和主讲混杂，已从要点里剔除，需要的话回听这一段确认：`);
+      mixedLines.slice(0, 5).forEach((m) => {
+        out.push(`- \`${fmtClock(Math.round((Number(m.t) || 0) * 1000))}\` 「${clip(String(m.text || ''), 58)}」`);
+      });
+      if (mixedLines.length > 5) out.push(`- …还有 ${mixedLines.length - 5} 句`);
+    }
+    return out.join('\n');
   }
 
   function localSummarize(transcript, template) {
@@ -1291,16 +1433,30 @@
 
     const url = await audioUrl(id);
     const md = note.markdown || (note.transcript ? '> 还没有整理，下面只有转写原文。\n\n' + note.transcript : '');
+    const spkMeta = note.speakers > 1
+      ? ` · ${note.speakers} 个说话人，主讲占 ${Math.round((note.mainShare || 1) * 100)}%`
+      : '';
     $('#detailBody').innerHTML = `
       <div class="meta" style="margin-bottom:14px">
-        ${esc(fmtWhen(note.createdAt))} · ${fmtClock(note.durationMs || 0)} · ${esc(TPL_LABEL[note.template] || '通用笔记')}
+        ${esc(fmtWhen(note.createdAt))} · ${fmtClock(note.durationMs || 0)} · ${esc(TPL_LABEL[note.template] || '通用笔记')}${esc(spkMeta)}
       </div>
       ${url ? `<div class="mini-rec" style="margin:0 0 16px"><audio controls preload="metadata" src="${url}"></audio></div>` : ''}
       <div class="md" id="detailMd">${mdToHtml(md)}</div>
       ${note.transcript ? `
         <div class="panel" style="margin-top:18px">
-          <h3 style="cursor:pointer" id="tglTranscript">原始转写 ▾</h3>
+          <h3 style="cursor:pointer" id="tglTranscript">主讲人转写 ▾</h3>
           <div id="transcriptBox" hidden style="font-size:13.5px;color:var(--ink-2);line-height:1.75;margin-top:8px">${esc(note.transcript)}</div>
+        </div>` : ''}
+      ${note.otherText ? `
+        <div class="panel" style="margin-top:12px">
+          <h3 style="cursor:pointer" id="tglOther">其他人 / 杂音 ▾</h3>
+          <div id="otherBox" hidden style="font-size:13.5px;color:var(--ink-2);line-height:1.75;margin-top:8px">${esc(note.otherText)}</div>
+        </div>` : ''}
+      ${note.mixedText ? `
+        <div class="panel" style="margin-top:12px">
+          <h3 style="cursor:pointer" id="tglMixed">重叠说话（两人同时开口）▾</h3>
+          <div style="font-size:12.5px;color:var(--ink-3);margin-top:4px">这些句子是主讲和别人同时在说，声音叠在一起，已从要点里剔除</div>
+          <div id="mixedBox" hidden style="font-size:13.5px;color:var(--ink-2);line-height:1.75;margin-top:8px">${esc(note.mixedText)}</div>
         </div>` : ''}
       <div class="btn-row" style="margin-bottom:10px">
         <button class="pill wide" id="editNote">编辑</button>
@@ -1312,6 +1468,10 @@
 
     const tgl = $('#tglTranscript');
     if (tgl) tgl.onclick = () => { const b = $('#transcriptBox'); b.hidden = !b.hidden; };
+    const tgl2 = $('#tglOther');
+    if (tgl2) tgl2.onclick = () => { const b = $('#otherBox'); b.hidden = !b.hidden; };
+    const tgl3 = $('#tglMixed');
+    if (tgl3) tgl3.onclick = () => { const b = $('#mixedBox'); b.hidden = !b.hidden; };
 
     $('#copyNote').onclick = async () => {
       const text = note.markdown || note.transcript || '';
@@ -1473,10 +1633,6 @@
       clearInterval(rec.timer);
       rec.timer = setInterval(tick, 200);
       fakeWave();
-    }
-    if (IS_SHELL && !API_BASE) {
-      switchView('settings');
-      toast('先填「电脑服务地址」，例如 http://192.168.1.5:3000', 6000);
     }
     if (!IS_SHELL && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});

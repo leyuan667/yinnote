@@ -1,4 +1,4 @@
-﻿# 语音笔记 v2（端上识别版）构建脚本 —— 不依赖 Gradle
+# 语音笔记 v2（端上识别版）构建脚本 —— 不依赖 Gradle
 # 用法： pwsh -File build-apk.ps1
 param(
   [string]$SdkRoot = 'C:\Users\ABC\android-build\sdk',
@@ -24,7 +24,7 @@ $platform = Join-Path $SdkRoot 'platforms\android-34\android.jar'
 foreach ($f in @("$bt\aapt2.exe", "$bt\zipalign.exe", "$bt\apksigner.bat", "$bt\d8.bat", $platform)) {
   if (-not (Test-Path $f)) { throw "缺少构建组件：$f" }
 }
-if (-not $Out) { $Out = Join-Path $app 'dist\VoiceNote-2.3.apk' }
+if (-not $Out) { $Out = Join-Path $app 'dist\VoiceNote-2.5.apk' }
 
 Write-Host "JDK      : $JdkHome"
 Write-Host "BuildTool: $bt"
@@ -59,7 +59,7 @@ foreach ($f in Get-ChildItem "$build\lib\arm64-v8a") { Write-Host ("native: {0} 
 $modelSrc = Join-Path $app 'android\models\sense-voice'
 if (-not (Test-Path $modelSrc)) { throw "缺少模型目录：$modelSrc" }
 New-Item -ItemType Directory -Path "$build\assets\models\sense-voice" -Force | Out-Null
-foreach ($n in @('model.int8.onnx', 'tokens.txt', 'silero_vad.onnx')) {
+foreach ($n in @('model.int8.onnx', 'tokens.txt', 'silero_vad.onnx', 'speaker_campplus.onnx')) {
   $sf = Join-Path $modelSrc $n
   if (-not (Test-Path $sf)) { throw "缺少模型文件：$sf" }
   Copy-Item $sf "$build\assets\models\sense-voice" -Force
@@ -147,3 +147,4 @@ if ($LASTEXITCODE -ne 0) { throw 'apksigner 签名失败' }
 
 Write-Host ""
 Write-Host ("完成：{0}  ({1:N1} MB)" -f $Out, ((Get-Item $Out).Length/1MB)) -ForegroundColor Green
+
