@@ -66,8 +66,7 @@ function publicConfig(cfg) {
     asrModel: cfg.asrModel,
     llmModel: cfg.llmModel,
     language: cfg.language,
-    hasKey: Boolean(cfg.apiKey),
-    mock: false
+    hasKey: Boolean(cfg.apiKey)
   };
 }
 
@@ -416,7 +415,7 @@ async function handleTranscribe(req, res) {
     }
 
     if (!merged.trim()) throw new Error('没有识别出文字，可能是录音太短或没人声');
-    send({ type: 'done', text: merged, parts: total, durationSec, mock: false });
+    send({ type: 'done', text: merged, parts: total, durationSec });
   } catch (e) {
     send({ type: 'error', message: e && e.message ? e.message : String(e) });
   } finally {

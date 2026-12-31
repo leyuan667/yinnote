@@ -96,45 +96,11 @@ public class RoleJudge {
         return score(text) >= 0.5f;
     }
 
-    /** 判不出来的句子（分数在中间），交给声纹决定 */
-    public static boolean unsure(String text) {
-        float s = score(text);
-        return s > -0.5f && s < 0.5f;
-    }
-
     private static int count(String t, String[] words) {
         int n = 0;
         for (String w : words) {
             if (t.contains(w)) n++;
         }
         return n;
-    }
-
-    /** 本地自测：java -cp . com.voicenote.app.RoleJudge */
-    public static void main(String[] args) {
-        String[] samples = {
-                "上一节我们讲了卷积层是怎么提取图像局部特征的。",
-                "这一节的重点是把卷积、池化、全连接这三层串起来看。",
-                "卷积核的大小一般用三乘三，太小看不到结构，太大参数量会涨得很快。",
-                "池化层负责降低特征图的尺寸，最常用的是最大池化。",
-                "最后全连接层把特征拉平，送进分类器输出每一类的概率。",
-                "大家课后要自己复现一个手写数字识别的小网络。",
-                "石化全连接这三层串起来看",
-                "卷机盒的大小一般用3乘3，太小，看不到结构",
-                "能把特征拉平，送进分类器，输出每一类的钙位",
-                "老师，卷积核大小一般怎么选，三乘三还是五乘五？",
-                "这里没太听懂，能再讲一遍吗？",
-                "的教室空调是不是有点冷啊",
-                "嗯",
-                "好的老师",
-                "那么卷积核到底取多大比较合适呢？",
-                "这个怎么理解呢？",
-                "我们把这个公式再看一遍。",
-                "张三你来说一下这一步怎么推"
-        };
-        for (String s : samples) {
-            System.out.printf("%+.2f  %-12s  %s%n", score(s),
-                    likelyMain(s) ? "主讲" : (likelyOther(s) ? "其他人" : "不确定"), s);
-        }
     }
 }

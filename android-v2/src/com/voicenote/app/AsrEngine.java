@@ -78,11 +78,6 @@ public class AsrEngine {
         this.assets = ctx.getAssets();
     }
 
-    /** 模型是否已就位，返回缺失文件名，全部就位返回 null */
-    public String missingModel() {
-        return missing(modelDir);
-    }
-
     private static String missing(File dir) {
         for (String n : MODEL_FILES) {
             File f = new File(dir, n);
@@ -158,10 +153,6 @@ public class AsrEngine {
         } finally {
             if (fd != null) try { fd.close(); } catch (Exception ignore) { }
         }
-    }
-
-    public File getModelDir() {
-        return modelDir;
     }
 
     public void init() {

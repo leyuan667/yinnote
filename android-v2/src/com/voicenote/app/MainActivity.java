@@ -17,8 +17,6 @@ import android.widget.Toast;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -31,8 +29,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * 拾音笔记 v2 主界面：网页 UI + 原生录音前台服务桥接。
@@ -482,11 +478,6 @@ public class MainActivity extends Activity implements RecorderBus.Sink {
     public class NativeBridge {
 
         @JavascriptInterface
-        public String version() {
-            return "2.5";
-        }
-
-        @JavascriptInterface
         public boolean isRecording() {
             return RecorderBus.recording;
         }
@@ -523,11 +514,6 @@ public class MainActivity extends Activity implements RecorderBus.Sink {
             }, "vn-import-bridge").start();
         }
 
-        @JavascriptInterface
-        public String currentText() {
-            return RecorderBus.fullText;
-        }
-
         /** 其他人/杂音里的语音，单独一条流 */
         @JavascriptInterface
         public String otherText() {
@@ -544,19 +530,6 @@ public class MainActivity extends Activity implements RecorderBus.Sink {
         @JavascriptInterface
         public String lines() {
             return RecorderBus.linesJson();
-        }
-
-        /** {"speakers":2,"mainShare":0.83} */
-        @JavascriptInterface
-        public String speakerStats() {
-            try {
-                JSONObject o = new JSONObject();
-                o.put("speakers", RecorderBus.speakers);
-                o.put("mainShare", RecorderBus.mainShare);
-                return o.toString();
-            } catch (Throwable t) {
-                return "{\"speakers\":1,\"mainShare\":1}";
-            }
         }
 
         @JavascriptInterface
@@ -576,11 +549,6 @@ public class MainActivity extends Activity implements RecorderBus.Sink {
                 Intent i = new Intent(MainActivity.this, RecorderService.class).setAction(RecorderService.ACTION_STOP);
                 startService(i);
             });
-        }
-
-        @JavascriptInterface
-        public String lastWavPath() {
-            return "";
         }
 
         /**
@@ -626,11 +594,6 @@ public class MainActivity extends Activity implements RecorderBus.Sink {
         }
 
         /* ---------------- 直接写进 Obsidian 文件夹（SAF 授权一次） ---------------- */
-
-        @JavascriptInterface
-        public boolean hasVault() {
-            return getVault() != null;
-        }
 
         @JavascriptInterface
         public String vaultLabel() {
@@ -794,20 +757,6 @@ public class MainActivity extends Activity implements RecorderBus.Sink {
             }
             if (ok) doStartService();
         }
-    }
-
-    private static String mimeOf(String path) {
-        String p = path.toLowerCase();
-        if (p.endsWith(".html")) return "text/html";
-        if (p.endsWith(".js")) return "text/javascript";
-        if (p.endsWith(".css")) return "text/css";
-        if (p.endsWith(".json")) return "application/json";
-        if (p.endsWith(".webmanifest")) return "application/manifest+json";
-        if (p.endsWith(".png")) return "image/png";
-        if (p.endsWith(".svg")) return "image/svg+xml";
-        if (p.endsWith(".ico")) return "image/x-icon";
-        if (p.endsWith(".wav")) return "audio/wav";
-        return "application/octet-stream";
     }
 
     @Override

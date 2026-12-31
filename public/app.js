@@ -324,9 +324,6 @@
     } catch {
       STATE.cfg = { hasKey: false };
     }
-    $('#mockBadge').hidden = !STATE.cfg.mock;
-    // 端上模型自带识别与整理能力，不再用右上角感叹号提示"未配置 API Key"
-    $('#keyWarn').hidden = true;
     $('#baseUrl').value = STATE.cfg.baseUrl || '';
     $('#apiBase').value = API_BASE;
     $('#asrModel').value = STATE.cfg.asrModel || '';
@@ -335,8 +332,6 @@
     $('#keyState').textContent = STATE.cfg.hasKey ? '已配置，保存在本机' : '未配置';
     $('#keyState').style.color = STATE.cfg.hasKey ? 'var(--ok)' : 'var(--warn)';
   }
-
-  $('#keyWarn').addEventListener('click', () => switchView('settings'));
 
   let tplChoice = localStorage.getItem('vn_template') || 'general';
   function paintTplChips() {
@@ -896,7 +891,7 @@
       renderDraft();
 
       // 只有"有电脑服务地址 + 电脑端配了 Key + 不是演示模式"才走云端大模型，其余一律本地整理
-      const localOnly = !API_BASE || !(STATE.cfg && STATE.cfg.hasKey) || (STATE.cfg && STATE.cfg.mock);
+      const localOnly = !API_BASE || !(STATE.cfg && STATE.cfg.hasKey);
       if (localOnly) {
         note.progress = { stage: 'organize', text: '本地整理中' };
         renderDraft();
@@ -1033,7 +1028,6 @@
      质量不如大模型，但每一篇都跟着录音变，适合先跑通体验。
   --------------------------------------------------------------------------- */
 
-  const TEMPLATES_LABEL = { general: 'general', meeting: 'meeting', study: 'study', idea: 'idea' };
 
   const LOCAL_STOP = new Set([    '我们', '你们', '他们', '这个', '那个', '这些', '那些', '然后', '就是', '可以', '一下', '时候',
     '因为', '所以', '现在', '什么', '这样', '那么', '还是', '已经', '如果', '没有', '知道', '大家',
@@ -1244,7 +1238,7 @@
     });
     todos.sort((a, b) => (b.when ? 1 : 0) - (a.when ? 1 : 0));
 
-    const tpl = TEMPLATES_LABEL[template] || 'general';
+    const tpl = template || 'general';
     const lines = ['# ' + reportTitle(titleBase, kws)];
 
     if (tpl === 'study') {
