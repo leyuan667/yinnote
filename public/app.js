@@ -1038,7 +1038,7 @@
     '因为', '所以', '现在', '什么', '这样', '那么', '还是', '已经', '如果', '没有', '知道', '大家',
     '其实', '这种', '那种', '一个', '不是', '可能', '应该', '比较', '一直', '出来', '进去', '东西',
     '这里', '那边', '首先', '另外', '而且', '但是', '不过', '的话', '有点', '一点', '是不是', '对吧',
-    '这块', '这边', '一起', '差不多', '大概', '应该', '一下', '一个', '之前', '以后', '以后', '东西'
+    '这块', '这边', '一起', '差不多', '大概', '应该', '一下', '一个', '之前', '以后', '老师', '同学', '看完'
   ]);
 
   function cleanSentence(s) {
@@ -1345,22 +1345,30 @@
     const titleBase = localTitle(transcript, kws);
 
     // 摘要：取最高分的 1 个句子（过长时按逗号截到约 90 字）
-    let summary = ranked[0].s;
-    if (summary.length > 90) {
-      let acc = '';
-      for (const c of summary.split(/[，,、；;]/)) {
-        const next = acc ? acc + '，' + c : c;
-        if (acc && next.length > 90) break;
-        acc = next;
+    // 摘要：按分句拼到约 80 字；第一个分句太短时把下一整句分句补上，避免只剩半句
+    const topClauses = String(ranked[0].s || '').split(/[，,、；;]/).map((x) => x.trim()).filter(Boolean);
+    let summary = '';
+    let summaryTruncated = false;
+    for (const c of topClauses) {
+      const next = summary ? summary + '，' + c : c;
+      if (next.length <= 80) { summary = next; continue; }
+      summaryTruncated = true;
+      if (!summary) {
+        summary = c.slice(0, 80);
+      } else if (summary.length < 24 && next.length <= 140) {
+        summary = next; // 第一个分句太短，补上完整下一分句
       }
-      summary = (acc || summary.slice(0, 90)) + '…';
+      break;
     }
+    if (!summary) { summary = ranked[0].s.slice(0, 80); summaryTruncated = true; }
+    if (summaryTruncated) summary += '…';
 
-    // 要点：整句优先；过长句子按逗号切成 ≤55 字的短语组；
-    // 去重时检查子串关系，避免「第一步…会用标准库」后又出现「会用标准库」
+    // 要点：整句优先；过长句子/摘要句未被摘要覆盖的分句按 ≤55 字分组；
+    // 子串去重避免重复，摘要里已包含的分句不再重复
     const summaryKey = ranked[0].s.slice(0, 12);
-    const points = [];
     const normKey = (s) => String(s || '').replace(/[，,。；;！？!?、…\s]/g, '');
+    const summaryNorm = normKey(summary);
+    const points = [];
     const pointNorms = [];
     const addPoint = (raw) => {
       if (points.length >= 6) return;
@@ -1373,37 +1381,44 @@
       pointNorms.push(norm);
       points.push(t);
     };
+    const clausesOf = (s) => String(s || '').split(/[，,、；;]/).map((x) => x.trim()).filter(Boolean);
+    const groupsOf = (clauses) => {
+      const out = [];
+      let buf = '';
+      for (const c of clauses) {
+        const next = buf ? buf + '，' + c : c;
+        if (buf && next.length > 55) { out.push(buf); buf = c; }
+        else buf = next;
+      }
+      if (buf) out.push(buf);
+      return out;
+    };
 
     for (const item of ranked) {
       if (points.length >= 6) break;
-      if (item.s.slice(0, 12) === summaryKey) continue; // 摘要用过的句子不整句进要点
       const s = String(item.s || '').trim();
       if (!s) continue;
-      if (s.length <= 60) {
+      const isSummarySentence = item.s.slice(0, 12) === summaryKey;
+      if (!isSummarySentence && s.length <= 60) {
         addPoint(s);
-      } else {
-        const clauses = s.split(/[，,、；;]/).map((x) => x.trim()).filter(Boolean);
-        let buf = '';
-        for (const c of clauses) {
-          const next = buf ? buf + '，' + c : c;
-          if (buf && next.length > 55) {
-            addPoint(buf);
-            buf = c;
-          } else {
-            buf = next;
-          }
-        }
-        if (buf) addPoint(buf);
+        continue;
       }
+      let clauses = clausesOf(s);
+      if (isSummarySentence) {
+        // 摘要已包含的分句跳过，剩余分句进入要点，避免整段长句被摘要吞掉后丢失
+        clauses = clauses.filter((c) => {
+          const norm = normKey(c);
+          return norm.length >= 4 && !summaryNorm.includes(norm);
+        });
+      }
+      for (const g of groupsOf(clauses)) addPoint(g);
     }
 
-    // 要点太少时，用非摘要句子的分句补充（摘要已包含的内容跳过，子串去重）
+    // 要点少于 3 条时，从全部分句按得分补充（摘要已包含的内容跳过，子串去重）
     if (points.length < 3) {
-      const summaryNorm = normKey(summary);
       const pool = [];
       ranked.forEach((item) => {
-        if (item.s.slice(0, 12) === summaryKey) return;
-        String(item.s || '').split(/[，,、；;]/).map((x) => x.trim()).filter(Boolean).forEach((c) => {
+        clausesOf(item.s).forEach((c) => {
           if (c.length >= 8) pool.push({ c, score: scoreSentence(c, kws) });
         });
       });
