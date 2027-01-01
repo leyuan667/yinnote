@@ -1,4 +1,4 @@
-# 语音笔记 v2（端上识别版）构建脚本 —— 不依赖 Gradle
+﻿# 语音笔记 v2（端上识别版）构建脚本 —— 不依赖 Gradle
 # 用法： pwsh -File build-apk.ps1
 param(
   [string]$SdkRoot = 'C:\Users\ABC\android-build\sdk',
@@ -6,7 +6,7 @@ param(
   [string]$Out = ''
 )
 
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'
 $here  = Split-Path -Parent $MyInvocation.MyCommand.Path
 $app   = Split-Path -Parent $here
 $build = Join-Path $here 'build'
@@ -64,7 +64,7 @@ foreach ($n in @('model.int8.onnx', 'tokens.txt', 'silero_vad.onnx', 'speaker_ca
   if (-not (Test-Path $sf)) { throw "缺少模型文件：$sf" }
   Copy-Item $sf "$build\assets\models\sense-voice" -Force
 }
-Write-Host ("模型：{0:N1} MB（会一起打进安装包）" -f ((Get-ChildItem "$build\assets\models\sense-voice" | Measure-Object Length -Sum).Sum / 1MB))
+Write-Host ("模型：{0:N1} MB（会一起打进安装包）" -f ((Get-ChildItem "$build\assets\models\sense-voice" | Measure-Object Length -Sum).Sum / 1048576))
 
 # ---------- 1. 编译资源 ----------
 & "$bt\aapt2.exe" compile --dir "$here\res" -o "$build\res.zip"
@@ -110,7 +110,7 @@ try {
   $count = 0
   foreach ($f in Get-ChildItem $assetsRoot -Recurse -File) {
     $rel = $f.FullName.Substring($assetsRoot.Length + 1).Replace('\', '/')
-    $store = ($f.Extension -in @('.onnx', '.wav', '.mp3', '.so', '.txt')) -or ($f.Length -gt 8MB)
+    $store = ($f.Extension -in @('.onnx', '.wav', '.mp3', '.so', '.txt')) -or ($f.Length -gt 8388608)
     $lvl = if ($store) { [System.IO.Compression.CompressionLevel]::NoCompression }
            else { [System.IO.Compression.CompressionLevel]::Optimal }
     [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
@@ -148,5 +148,5 @@ if ($LASTEXITCODE -ne 0) { throw 'apksigner 签名失败' }
 & "$bt\aapt2.exe" dump badging $Out 2>$null | Select-String 'package:|application-label:|sdkVersion|targetSdkVersion|launchable-activity'
 
 Write-Host ""
-Write-Host ("完成：{0}  ({1:N1} MB)" -f $Out, ((Get-Item $Out).Length/1MB)) -ForegroundColor Green
+Write-Host ("完成：{0}  ({1:N1} MB)" -f $Out, ((Get-Item $Out).Length / 1048576)) -ForegroundColor Green
 
