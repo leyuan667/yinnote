@@ -1202,6 +1202,69 @@
     return out.join('\n');
   }
 
+  /**
+   * 生成总结性的笔记标题：从全文提取高频主题词（中文 2~4 字词 + 英文术语），
+   * 组合成「主题词A与主题词B」的标题，不再截取原文单句片段。
+   */
+  function localTitle(transcript, kws) {
+    const text = String(transcript || '');
+    const cnt = new Map();
+    const bump = (w) => cnt.set(w, (cnt.get(w) || 0) + 1);
+    // 英文/数字术语
+    (text.match(/[A-Za-z][A-Za-z0-9+#.]{1,12}/g) || []).forEach((w) => bump(w));
+    // 中文 2~4 字 n-gram 统计
+    const zh = text.replace(/[^\u4e00-\u9fa5]+/g, ' ');
+    zh.split(/\s+/).forEach((seg) => {
+      for (let n = 2; n <= 4; n += 1) {
+        for (let i = 0; i + n <= seg.length; i += 1) {
+          const w = seg.slice(i, i + n);
+          if (LOCAL_STOP.has(w)) continue;
+          if ([...w].some((ch) => LOCAL_WEAK_CH.has(ch))) continue;
+          // 过滤「一块 / 一个 / 一种」这类数量词噪声
+          if (w.length <= 2 && /^[一二三四五六七八九十百千万两几半第每各某该本此项些]/.test(w)) continue;
+          bump(w);
+        }
+      }
+    });
+    // localKeywords 提取出的关键词也补充为候选
+    kws.forEach((k) => { if (k && !cnt.has(k)) cnt.set(k, 1); });
+
+    const scored = [...cnt.entries()]
+      .filter(([w, c]) => c >= 2 || kws.includes(w))
+      .filter(([w]) => w.length >= 2 && w.length <= 8)
+      .map(([w, c]) => {
+        const pos = text.indexOf(w);
+        const early = pos >= 0 && pos < text.length * 0.4 ? 0.5 : 0; // 靠前出现的主题词略加分
+        return { w, score: c * Math.min(w.length, 4) + early };
+      })
+      .sort((a, b) => b.score - a.score || b.w.length - a.w.length);
+
+    // 互相包含的词只留一个，最多取两个不同主题词
+    const picked = [];
+    for (const item of scored) {
+      if (picked.length >= 2) break;
+      if (picked.some((p) => p.w.includes(item.w) || item.w.includes(p.w))) continue;
+      picked.push(item);
+    }
+    if (picked.length >= 2) {
+      const title = picked[0].w + '与' + picked[1].w;
+      if (title.length <= 16) return title;
+    }
+    if (picked.length === 1) {
+      const term = picked[0].w;
+      if (term.length >= 4) return term;
+      // 单主题词且太短时，找原文里包含它、且不以虚词开头的完整短片段补充
+      for (const s of text.split(/[。！？!?；;，,、\n]+/)) {
+        const part = s.trim();
+        if (part.includes(term) && part.length >= 4 && part.length <= 16 && !/^[得把的被了是在和就也都更最又再才只]/.test(part)) {
+          return part;
+        }
+      }
+      return term;
+    }
+    return '拾音笔记';
+  }
+
   function localSummarize(transcript, template) {
     const sents = splitSentences(transcript);
     if (!sents.length) return '';
@@ -1209,36 +1272,8 @@
     const ranked = sents.map((s, i) => ({ s, i, score: scoreSentence(s, kws) }))
       .sort((a, b) => b.score - a.score || a.i - b.i);
 
-    // 标题基于全文关键词与高分句子生成，避免只取原文单句
-    const titleCandidates = [];
-    const topSents = ranked.slice(0, 3).sort((a, b) => a.i - b.i);
-    for (const item of topSents) {
-      const parts = item.s.split(/[，,、。!?]/).map((x) => x.trim()).filter(Boolean);
-      for (const p of parts) {
-        if (p.length >= 4 && p.length <= 16) {
-          titleCandidates.push(p);
-        }
-      }
-    }
-    // 优先选包含关键词的候选片段
-    let titleBase = '';
-    for (const c of titleCandidates) {
-      if (kws.some((k) => c.includes(k))) {
-        titleBase = c;
-        break;
-      }
-    }
-    if (!titleBase && titleCandidates.length) {
-      titleBase = titleCandidates[0];
-    }
-    if (!titleBase && kws.length) {
-      titleBase = kws.slice(0, 3).join('');
-    }
-    titleBase = titleBase.replace(/[\s，,、。]+$/, '').slice(0, 14);
-    if (titleBase.length < 4 && kws.length) {
-      titleBase = kws.slice(0, 3).join('');
-    }
-    if (!titleBase) titleBase = '拾音笔记';
+    // 标题：从全文主题词生成总结性标题（主题词组合），不再截取原文片段
+    const titleBase = localTitle(transcript, kws);
 
     const rankedList = ranked.slice(0, 2).sort((a, b) => a.i - b.i);
     const summary = rankedList.map((x) => x.s).join('；').slice(0, 110);
