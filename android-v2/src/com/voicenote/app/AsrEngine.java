@@ -71,7 +71,7 @@ public class AsrEngine {
     private String lastCleanText = "";
     /** 连续判为语音的帧数（32ms/帧），用于兜底强切 */
     private int pendFrames = 0;
-    private static final int MAX_SPEECH_FRAMES = 500; // ≈16 秒
+    private static final int MAX_SPEECH_FRAMES = 625; // ≈20 秒
     private final File modelDir;
     private final android.content.res.AssetManager assets;
 
@@ -202,9 +202,10 @@ public class AsrEngine {
         recognizer = new OfflineRecognizer(null, cfg);
 
         VadModelConfig vadConfig = new VadModelConfig(
-                // 8 秒上限：老师连续讲课也不能切成 16 秒的长段，否则学生插话会和主讲混成一句
-                new SileroVadModelConfig(vadModel, 0.4f, 0.5f, 0.25f, VAD_WINDOW, 8.0f),
-                new TenVadModelConfig("", 0.5f, 0.25f, 0.25f, 256, 8.0f),
+                // 20 秒上限：给识别引擎更完整的上下文，避免 8 秒强制切在词中间导致识别错误；
+                // 说话人变化由 SpeakerGate.findChangePoint 单独切分，阈值放宽可捕获更轻的其他人声
+                new SileroVadModelConfig(vadModel, 0.35f, 0.5f, 0.25f, VAD_WINDOW, 20.0f),
+                new TenVadModelConfig("", 0.5f, 0.25f, 0.25f, 256, 20.0f),
                 SAMPLE_RATE, 1, "cpu", false);
         vad = new Vad(null, vadConfig);
 
@@ -292,26 +293,37 @@ public class AsrEngine {
         // 否则 ASR 会把两个人的话合成一句（「小一般用3乘3太小」就是这么来的）。
         if (sr != null && !sr.otherSpans.isEmpty() && samples.length >= 3 * 16000) {
             List<int[]> spans = mergeSpans(sr.otherSpans, samples.length);
+            List<int[]> maskSpans = new ArrayList<>();
             int cutOut = 0;
             for (int[] sp : spans) {
                 float[] sub = java.util.Arrays.copyOfRange(samples, sp[0], sp[1]);
                 if (sub.length < 8000) continue;
                 String ot = recognize(sub);
-                if (ot != null && ot.trim().length() >= 2) {
-                    cutOut++;
-                    android.util.Log.i("VNSPK", "切出插话 " + sp[0] + "-" + sp[1] + " → " + ot.trim());
-                    // seq 用 -1：这几句是从主讲音频里切出来的别人原声，结束时不要被重聚类改写
-                    l.onSentenceTagged(ot.trim(), SpeakerGate.OTHER, Math.max(2, speakers), mainShare, -1);
+                if (ot == null || ot.trim().length() < 2) continue;
+                String otText = ot.trim();
+                // 内容/连贯性复核：声纹切出来的片段如果不像其他人（如本来就是讲师的课），不抠掉
+                String otTag = fuse(SpeakerGate.OTHER, otText, lastCleanText);
+                android.util.Log.i("VNSPK", "候选插话 " + sp[0] + "-" + sp[1] + " → [" + otTag + "] " + otText);
+                if (SpeakerGate.MAIN.equals(otTag)) {
+                    // 留给主片段整体识别，保持上下文完整（避免抠洞后识别变差）
+                    continue;
                 }
+                cutOut++;
+                // seq 用 -1：这几句是从主讲音频里切出来的，结束时不要被重聚类改写
+                l.onSentenceTagged(otText, otTag, Math.max(2, speakers), mainShare, -1);
+                maskSpans.add(sp);
             }
-            float[] masked = samples.clone();
-            for (int[] sp : spans) mask(masked, sp[0], sp[1]);
-            String t2 = recognize(masked);
-            if (t2 != null && t2.trim().length() >= 2) clean = t2.trim();
-            // 别人的话已经被抠出去单独记了。插话占的比例大时，这段的主讲句里仍可能带着对方半句，
-            // 宁可不进要点（标成重叠），也不要污染笔记；占比小就当纯主讲。
             if (cutOut > 0) {
+                float[] masked = samples.clone();
+                for (int[] sp : maskSpans) mask(masked, sp[0], sp[1]);
+                String t2 = recognize(masked);
+                if (t2 != null && t2.trim().length() >= 2) clean = t2.trim();
+                // 别人的话已经被抠出去单独记了。插话占的比例大时，这段的主讲句里仍可能带着对方半句，
+                // 宁可不进要点（标成重叠），也不要污染笔记；占比小就当纯主讲。
                 tag = sr.otherRatio >= 0.20f ? SpeakerGate.MIXED : SpeakerGate.MAIN;
+            } else {
+                // 声纹标出的候选插话内容都不像其他人：这段按主讲处理
+                tag = SpeakerGate.MAIN;
             }
         }
         if (!clean.isEmpty()) {
@@ -359,16 +371,20 @@ public class AsrEngine {
         return out;
     }
 
-    /** 声纹 + 内容 + 连贯性 三路合并 */
+    /** 声纹 + 内容 + 连贯性 三路合并：这个录音环境下声纹并不可靠，内容判据主导 */
     static String fuse(String acou, String text, String prevText) {
         float cs = RoleJudge.score(text);
         float cont = RoleJudge.continuityScore(prevText, text);
-        if (SpeakerGate.MIXED.equals(acou)) return acou;
-        if (SpeakerGate.OTHER.equals(acou)) {
-            // 声纹说是其他人：如果跟上一句高度连贯且内容不是明显提问，可能是同一人继续说话（声纹误判）
+        if (SpeakerGate.MIXED.equals(acou)) {
+            // 重叠段里内容明显是讲课（或与上一句连贯），按主讲处理，别整段丢掉
+            if (cs >= 0.75f) return SpeakerGate.MAIN;
             if (cont >= 0.6f && cs > -0.5f) return SpeakerGate.MAIN;
-            // 内容明显是讲课/陈述，改为主讲
-            if (cs >= 0.9f) return SpeakerGate.MAIN;
+            return acou;
+        }
+        if (SpeakerGate.OTHER.equals(acou)) {
+            // 声纹容易误判：内容不像「其他人」（提问/应答/闲聊）时，按主讲处理
+            if (cs > -0.5f) return SpeakerGate.MAIN;
+            if (cont >= 0.6f) return SpeakerGate.MAIN;
             return acou;
         }
         // acou == MAIN

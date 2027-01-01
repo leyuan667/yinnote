@@ -1142,8 +1142,7 @@
 
   const ASK_PAT = /(吗|呢|是不是|为什么|怎么|啥|什么|能不能|可不可以|可以吗|对吧|请问|问一下|不懂|没听懂|有问题|不懂|讲一遍|再说|？)/;
 
-  // 把「其他人的发言」和「主讲人最近的回应」配对，只留和主讲内容相关的；
-  // 闲聊、噪声这类不相关的直接计数丢弃，不进笔记。
+  // 其他人的发言单独列出，不再按关键词过滤丢弃；与主讲内容相关的问答再附互动对比。
   function interactionSection(note) {
     const lines = Array.isArray(note && note.lines) ? note.lines : [];
     if (!lines.length) return '';
@@ -1156,28 +1155,36 @@
     const kws = (note.keywords && note.keywords.length)
       ? note.keywords
       : localKeywords(note.transcript || '', splitSentences(note.transcript || ''));
+    const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
+    const out = [];
 
+    // 其他人说的话全部保留，不因不含关键词就丢弃
+    if (otherLines.length) {
+      out.push('', '## 其他人发言');
+      otherLines.slice(0, 12).forEach((o) => {
+        const t = String(o.text || '').trim();
+        const sec = Number(o.t) || 0;
+        out.push(`- \`${fmtClock(Math.round(sec * 1000))}\` 「${clip(t, 80)}」`);
+      });
+      if (otherLines.length > 12) out.push(`- …还有 ${otherLines.length - 12} 句`);
+    }
+
+    // 和主讲内容相关的提问/回应，附在下面做互动对比
     const items = [];
-    let ignored = 0;
     otherLines.forEach((o) => {
       const t = String(o.text || '').trim();
       const sec = Number(o.t) || 0;
-      if (t.length < 4) { ignored++; return; }                    // 一声「嗯」「啊」不算内容
+      if (t.length < 4) return;
       const hits = kws.filter((k) => k && t.indexOf(k) >= 0).length;
       const ask = ASK_PAT.test(t);
-      if (!ask && hits < 2) { ignored++; return; }                 // 和主讲内容无关的闲聊/噪声
-
+      if (!ask && hits < 2) return;
       const after = mainLines.find((m) => Number(m.t) >= sec && Number(m.t) - sec <= 15);
       const before = mainLines.slice().reverse().find((m) => Number(m.t) <= sec && sec - Number(m.t) <= 12);
       const resp = after || before || null;
       items.push({ sec, ask, who: t, resp: resp ? String(resp.text || '') : '' });
     });
-
-    if (!items.length && !ignored && !mixedLines.length) return '';
-    const out = ['', '## 互动与对比'];
-    const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
-
     if (items.length) {
+      out.push('', '### 互动与对比');
       items.slice(0, 8).forEach((it) => {
         const stamp = fmtClock(Math.round(it.sec * 1000));
         const q = clip(it.who, 58);
@@ -1186,10 +1193,7 @@
       });
       const unanswered = items.filter((it) => it.ask && !it.resp).length;
       if (unanswered) out.push('', `> 其中 ${unanswered} 个提问没有听到主讲人的回应，可能需要补讲。`);
-    } else {
-      out.push('- 这段里其他人的声音都和主讲内容无关（闲聊、噪声），已忽略。');
     }
-    if (ignored) out.push('', `> 另有 ${ignored} 句杂音 / 无关发言被丢弃，没有进笔记。`);
 
     if (mixedLines.length) {
       out.push('', '### 重叠说话（两人同时开口）');
