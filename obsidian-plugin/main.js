@@ -50,6 +50,10 @@ module.exports = class YinNoteBridge extends Plugin {
       }
       const title = safeName(params.t || ('拾音笔记 ' + stamp()));
       const folder = String(params.f || this.settings.folder || '').replace(/^\/+|\/+$/g, '').trim();
+      // 防御路径遍历：禁止 ..、以分隔符/盘符开头，只允许库内相对文件夹
+      if (folder.includes('..') || folder.match(/^[/\\:]/) || folder.endsWith('/') || folder.endsWith('\\')) {
+        throw new Error('非法的存放文件夹路径');
+      }
 
       if (folder) {
         const exist = this.app.vault.getAbstractFileByPath(folder);

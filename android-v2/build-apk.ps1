@@ -135,7 +135,9 @@ if ($LASTEXITCODE -ne 0) { throw 'zipalign 失败' }
 # ---------- 7. 签名 ----------
 $ks = Join-Path $here 'keystore\voicenote.jks'
 if (-not (Test-Path $ks)) { $ks = Join-Path $app 'android\keystore\voicenote.jks' }
-$pass = 'voicenote2026'
+# 签名密码从环境变量读取，避免明文写死在脚本里（同 README 中的安全约定）
+$pass = $env:APK_SIGN_PASS
+if (-not $pass) { throw "缺少签名证书密码：请设置环境变量 APK_SIGN_PASS 后再构建" }
 if (-not (Test-Path $ks)) { throw "缺少签名证书：$ks" }
 & "$bt\apksigner.bat" sign --ks $ks --ks-pass "pass:$pass" --key-pass "pass:$pass" `
   --v1-signing-enabled true --v2-signing-enabled true --out $Out "$build\aligned.apk"
