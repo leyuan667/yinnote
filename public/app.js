@@ -13,6 +13,8 @@
   /* APK 壳里的页面跑在 appassets.androidplatform.net，接口地址要指向电脑 */
   const IS_SHELL = /VoiceNoteShell/.test(navigator.userAgent) ||
     location.hostname === 'appassets.androidplatform.net';
+  // localStorage 只持久化非敏感配置（服务地址、模板、草稿 ID）；
+  // API 密钥不存前端，仅在电脑 server.js 的 data/config.json（已 0o600 权限）。
   let API_BASE = (localStorage.getItem('vn_api_base') || '').replace(/\/+$/, '');
   const api = (p) => API_BASE + p;
 
@@ -233,7 +235,10 @@
     });
   }
 
-  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const uid = () => {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  };
   const STATE = { draftId: localStorage.getItem('vn_draft') || null, notes: [], cfg: {}, detailId: null };
 
   /* -------------------------------- 渲染工具 ------------------------------- */

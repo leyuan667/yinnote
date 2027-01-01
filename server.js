@@ -57,6 +57,7 @@ async function writeConfig(patch) {
   const next = Object.assign({}, current, patch);
   await fsp.mkdir(DATA_DIR, { recursive: true });
   await fsp.writeFile(CONFIG_FILE, JSON.stringify(next, null, 2), 'utf8');
+  try { await fsp.chmod(CONFIG_FILE, 0o600); } catch { /* 某些文件系统不支持 chmod，忽略 */ }
   return next;
 }
 
@@ -84,24 +85,50 @@ const MIME = {
   '.md': 'text/markdown; charset=utf-8'
 };
 
-// APK 里的页面运行在 appassets.androidplatform.net，调本机接口属于跨域，需要放开
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-  'Access-Control-Max-Age': '86400'
-};
+// APK 页面和本地浏览器需要跨域访问本机服务，但不应向任意来源开放
+const CORS_METHODS = 'GET, POST, OPTIONS';
+const CORS_HEADERS = 'Content-Type, Authorization';
+const CORS_MAX_AGE = '86400';
 
-function sendJson(res, status, obj) {
+function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  try {
+    const u = new URL(origin);
+    const host = u.hostname;
+    return host === 'localhost' || host === '127.0.0.1' ||
+           host === 'appassets.androidplatform.net' ||
+           host.startsWith('192.168.') || host.startsWith('10.') || host.startsWith('172.');
+  } catch {
+    return false;
+  }
+}
+
+function corsHeaders(req) {
+  const origin = req.headers.origin || '';
+  if (!isAllowedOrigin(origin)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin || '*',
+    'Access-Control-Allow-Methods': CORS_METHODS,
+    'Access-Control-Allow-Headers': CORS_HEADERS,
+    'Access-Control-Max-Age': CORS_MAX_AGE
+  };
+}
+
+function sendJson(res, status, obj, req) {
   const body = JSON.stringify(obj);
-  res.writeHead(status, Object.assign({
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
     'Cache-Control': 'no-store'
-  }, CORS));
+  };
+  if (req) Object.assign(headers, corsHeaders(req));
+  res.writeHead(status, headers);
   res.end(body);
 }
 
+// readBody 用于 JSON 类接口（配置、测试、整理），上限 64MB 足够；
+// handleSummarize 单独传 2MB，转写文本文本不应过大；
+// saveStreamToFile 用于音频上传，上限 400MB（见 MAX_UPLOAD）。
 function readBody(req, limit = 64 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -373,7 +400,7 @@ async function handleTranscribe(req, res) {
     'Cache-Control': 'no-store',
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no'
-  }, CORS));
+  }, corsHeaders(req)));
 
   const send = (obj) => res.write('data: ' + JSON.stringify(obj) + '\n\n');
   const workDir = path.join(TMP_DIR, 'job-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7));
@@ -430,17 +457,17 @@ async function handleSummarize(req, res) {
   try {
     payload = JSON.parse((await readBody(req, 2 * 1024 * 1024)).toString('utf8'));
   } catch {
-    return sendJson(res, 400, { error: 'BAD_JSON', message: '请求格式不正确' });
+    return sendJson(res, 400, { error: 'BAD_JSON', message: '请求格式不正确' }, req);
   }
   const transcript = String(payload.transcript || '').trim();
-  if (!transcript) return sendJson(res, 400, { error: 'EMPTY', message: '转写内容为空' });
+  if (!transcript) return sendJson(res, 400, { error: 'EMPTY', message: '转写内容为空' }, req);
 
   const tpl = TEMPLATES[payload.template] ? payload.template : 'general';
   const system = TEMPLATES[tpl].prompt;
 
   const cfg = await readConfig();
   if (!cfg.apiKey) {
-    return sendJson(res, 400, { error: 'NO_KEY', message: '还没有填 API Key，请到「设置」里配置。' });
+    return sendJson(res, 400, { error: 'NO_KEY', message: '还没有填 API Key，请到「设置」里配置。' }, req);
   }
 
   const SSE_HEAD = Object.assign({
@@ -448,7 +475,7 @@ async function handleSummarize(req, res) {
     'Cache-Control': 'no-store',
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no'
-  }, CORS);
+  }, corsHeaders(req));
 
   let messages = [
     { role: 'system', content: system },
@@ -537,7 +564,7 @@ async function handleTestConfig(req, res) {
   const body = JSON.parse((await readBody(req, 64 * 1024)).toString('utf8') || '{}');
   const current = await readConfig();
   const cfg = Object.assign({}, current, body);
-  if (!cfg.apiKey) return sendJson(res, 400, { ok: false, message: 'API Key 是空的' });
+  if (!cfg.apiKey) return sendJson(res, 400, { ok: false, message: 'API Key 是空的' }, req);
 
   const started = Date.now();
   try {
@@ -552,10 +579,10 @@ async function handleTestConfig(req, res) {
       signal: AbortSignal.timeout(30000)
     });
     const t = await r.text();
-    if (!r.ok) return sendJson(res, 200, { ok: false, message: 'HTTP ' + r.status + '：' + t.slice(0, 200) });
-    return sendJson(res, 200, { ok: true, message: '对话模型连接正常（' + (Date.now() - started) + 'ms）' });
+    if (!r.ok) return sendJson(res, 200, { ok: false, message: 'HTTP ' + r.status + '：' + t.slice(0, 200) }, req);
+    return sendJson(res, 200, { ok: true, message: '对话模型连接正常（' + (Date.now() - started) + 'ms）' }, req);
   } catch (e) {
-    return sendJson(res, 200, { ok: false, message: '连接失败：' + e.message });
+    return sendJson(res, 200, { ok: false, message: '连接失败：' + e.message }, req);
   }
 }
 
@@ -592,12 +619,12 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
   try {
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, CORS);
+      res.writeHead(204, corsHeaders(req));
       return res.end();
     }
     if (p === '/api/status' && req.method === 'GET') {
       const cfg = await readConfig();
-      return sendJson(res, 200, Object.assign(publicConfig(cfg), { lanIps: lanAddresses(), port: PORT }));
+      return sendJson(res, 200, Object.assign(publicConfig(cfg), { lanIps: lanAddresses(), port: PORT }), req);
     }
     if (p === '/api/config' && req.method === 'POST') {
       const body = JSON.parse((await readBody(req, 64 * 1024)).toString('utf8') || '{}');
@@ -606,15 +633,15 @@ const server = http.createServer(async (req, res) => {
         if (typeof body[k] === 'string') patch[k] = body[k].trim();
       }
       const cfg = await writeConfig(patch);
-      return sendJson(res, 200, publicConfig(cfg));
+      return sendJson(res, 200, publicConfig(cfg), req);
     }
     if (p === '/api/config/test' && req.method === 'POST') return handleTestConfig(req, res);
     if (p === '/api/transcribe' && req.method === 'POST') return handleTranscribe(req, res);
     if (p === '/api/summarize' && req.method === 'POST') return handleSummarize(req, res);
-    if (p.startsWith('/api/')) return sendJson(res, 404, { error: 'NOT_FOUND', message: '接口不存在' });
+    if (p.startsWith('/api/')) return sendJson(res, 404, { error: 'NOT_FOUND', message: '接口不存在' }, req);
     return serveStatic(req, res, p);
   } catch (e) {
-    if (!res.headersSent) sendJson(res, 500, { error: 'SERVER', message: e.message });
+    if (!res.headersSent) sendJson(res, 500, { error: 'SERVER', message: e.message }, req);
     else res.end();
   }
 });

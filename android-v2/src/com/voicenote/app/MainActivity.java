@@ -376,7 +376,7 @@ public class MainActivity extends Activity implements RecorderBus.Sink {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        WebView.setWebContentsDebuggingEnabled(true);
+        WebView.setWebContentsDebuggingEnabled(false);
         web = new WebView(this);
         setContentView(web);
 
@@ -385,7 +385,7 @@ public class MainActivity extends Activity implements RecorderBus.Sink {
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setUserAgentString(s.getUserAgentString() + " VoiceNoteShell/2.0");
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
@@ -499,6 +499,7 @@ public class MainActivity extends Activity implements RecorderBus.Sink {
                     java.io.File dir = new java.io.File(getCacheDir(), "imported");
                     if (!dir.exists()) dir.mkdirs();
                     String safe = (name == null || name.trim().isEmpty()) ? "import" : name.replaceAll("[^\\w.\\u4e00-\\u9fa5-]", "_");
+                    if (safe.equals("..") || safe.contains("/") || safe.contains("\\")) safe = "import";
                     java.io.File src = new java.io.File(dir, "src-" + System.currentTimeMillis() + "-" + safe);
                     java.io.FileOutputStream o = new java.io.FileOutputStream(src);
                     try {

@@ -137,7 +137,8 @@ set PART_SECONDS=600
 
 - 录音 + 笔记存在手机本地（IndexedDB），清缓存/卸载会丢，重要内容记得导出；
 - 只有点「整理」时才上传音频：手机 → 电脑服务 → AI 服务商。电脑端会临时存一份到 `data/tmp/`（切段用），处理完立刻删；
-- API Key 存在电脑 `data/config.json`，不下发到手机。
+- API Key 存在电脑 `data/config.json`，不下发到手机；写入时已设为仅所有者可读（0o600），请不要把 `data/` 目录拷贝到其他机器或上传到网络；
+- API_BASE 等地址配置保存在浏览器/WebView 本地存储中，仅在本机，清缓存会丢失，**不要在公共设备上保存**。
 
 ## 7. 连不上电脑时
 
@@ -163,8 +164,11 @@ powershell -ExecutionPolicy Bypass -File android-v2\build-apk.ps1
 打包流程没有用 Gradle / Android Studio，纯命令行：aapt2 编译资源和清单 → javac → d8 转 dex →
 塞入 assets 和 classes.dex → zipalign → apksigner 签名（v2+v3）→ 校验。
 
-签名证书：`android\keystore\voicenote.jks`，别名 `voicenote`，密码 `voicenote2026`。
+签名证书：`android\keystore\voicenote.jks`，别名 `voicenote`。
+> ⚠️ 安全：证书密码**不要写在 README 或任何提交到仓库的文件里**。密码应只存在本地，构建时通过环境变量或交互输入。若此 README 曾在仓库中明文保留过密码，请视为已泄露，重新生成签名证书。
 **以后覆盖安装必须用同一个证书**，别删这个文件。
+
+> `dist/` 是本地构建输出（APK、日志、签名文件），已被 `.gitignore` 忽略，不提交到版本控制；`data/` 是运行时数据（含 API Key），同样不进仓库。
 
 改版本号：`android-v2\AndroidManifest.xml` 里的 `versionCode` / `versionName`。
 

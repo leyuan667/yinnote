@@ -1,8 +1,10 @@
-# 构建产物
-dist/*.apk
-dist/*.idsig
+# 构建产物（整个目录不提交）
+dist/
 android-v2/build/
 android-v2/*.debug
+
+# 本地工具二进制（自己放 ffmpeg.exe 到 tools/ 即可）
+tools/*.exe
 
 # 端上模型与原生库（体积大，从 Release 的 build-assets.zip 下载后放到对应位置）
 android/models/
@@ -18,6 +20,6 @@ node_modules/
 Thumbs.db
 *.log
 
-# 本地工具二进制（自己放 ffmpeg.exe 到 tools/ 即可）
-tools/*.exe
-dist/*.zip
+# 签名证书（含私钥，绝不进仓库；覆盖安装必须用同一个，重新生成前先备份）
+android/keystore/*.jks
+android-v2/keystore/*.jks
