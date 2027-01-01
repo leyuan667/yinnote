@@ -15,7 +15,17 @@ node test/regression.test.mjs
 
 修改 `public/app.js` 的整理逻辑后，先跑这个测试，全部通过再打 APK。
 
-## 2. 音频 ASR 冒烟测试（Python + sherpa-onnx）
+## 2. 端到端：公开音频转写 → 笔记
+
+```bash
+node test/e2e-note.test.mjs
+```
+
+- 读取 `test/fixtures/asr-expected.json`（公开音频的 ASR 转写）；
+- 每条转写喂给 `public/app.js` 的 `localSummarize`，校验标题/摘要/要点非空、要点无重复/包含；
+- 另把 3 段金融主题公开音频的转写拼成一条长文，校验笔记覆盖主要内容（做介绍 / 全球金融动荡 / 根源）。
+
+## 3. 音频 ASR 冒烟测试（Python + sherpa-onnx）
 
 ```bash
 pip install sherpa-onnx numpy
