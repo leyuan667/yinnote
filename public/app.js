@@ -1141,8 +1141,63 @@
   /* --------------------- 其他人说了什么：对比与总结 --------------------- */
 
   const ASK_PAT = /(吗|呢|是不是|为什么|怎么|啥|什么|能不能|可不可以|可以吗|对吧|请问|问一下|不懂|没听懂|有问题|不懂|讲一遍|再说|？)/;
+  const CHAT_PAT = /(空调|吃饭|饿|下课|几点|回去|手机|天气|困|喝水|厕所|外卖|充电|声音大|小声点|逛街|游戏)/;
 
-  // 其他人的发言单独列出，不再按关键词过滤丢弃；与主讲内容相关的问答再附互动对比。
+  /** 从主讲全文提取主题词（2~4 字词 + 英文术语），用于判断其他人的话是否与课堂内容相关 */
+  function otherTopicTerms(transcript, keywords) {
+    const text = String(transcript || '');
+    const cnt = new Map();
+    const bump = (w) => cnt.set(w, (cnt.get(w) || 0) + 1);
+    (text.match(/[A-Za-z][A-Za-z0-9+#.]{1,12}/g) || []).forEach((w) => bump(w));
+    const zh = text.replace(/[^\u4e00-\u9fa5]+/g, ' ');
+    zh.split(/\s+/).forEach((seg) => {
+      for (let n = 2; n <= 4; n += 1) {
+        for (let i = 0; i + n <= seg.length; i += 1) {
+          const w = seg.slice(i, i + n);
+          if (LOCAL_STOP.has(w)) continue;
+          if ([...w].some((ch) => LOCAL_WEAK_CH.has(ch))) continue;
+          if (w.length <= 2 && /^[一二三四五六七八九十百千万两几半第每各某该本此项些]/.test(w)) continue;
+          bump(w);
+        }
+      }
+    });
+    const sorted = [...cnt.entries()]
+      .filter(([w, c]) => c >= 2)
+      .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length);
+    const picked = [];
+    for (const [w] of sorted) {
+      if (picked.some((p) => p.includes(w) || w.includes(p))) continue;
+      picked.push(w);
+      if (picked.length >= 8) break;
+    }
+    (keywords || []).forEach((k) => { if (k && !picked.includes(k)) picked.push(k); });
+    return picked.slice(0, 12);
+  }
+
+  /** 判断一句「其他人的话」是需要记入笔记的内容，还是该排除的杂音/闲聊 */
+  function otherSpeechRelevant(text, terms, mainText) {
+    const t = String(text || '').trim();
+    if (t.length < 4) return false;
+    // 纯语气词 / 应答
+    if (/^(嗯+|哦+|啊+|噢+|对+|是的|好的?|行|明白|懂了|知道了|收到|谢谢|哈哈+|ok)[。.!！?？\s]*$/i.test(t)) return false;
+    const topicHits = terms.filter((k) => k && t.indexOf(k) >= 0).length;
+    if (topicHits > 0) return true;
+    // 含闲聊词且没碰到主题词 → 排除
+    if (CHAT_PAT.test(t)) return false;
+    // 与主讲内容共享至少一个非虚词双字词 → 相关
+    const main = String(mainText || '');
+    for (let i = 0; i + 1 < t.length; i += 1) {
+      const bg = t.slice(i, i + 2);
+      if (!/^[\u4e00-\u9fa5]{2}$/.test(bg)) continue;
+      if (LOCAL_WEAK_CH.has(bg[0]) || LOCAL_WEAK_CH.has(bg[1])) continue;
+      if (main.indexOf(bg) >= 0) return true;
+    }
+    // 课堂上的提问 / 追问
+    if (ASK_PAT.test(t) && t.length >= 6) return true;
+    return false;
+  }
+
+  // 其他人的发言按内容相关性筛选：相关的记入笔记，纯杂音/闲聊排除。
   function interactionSection(note) {
     const lines = Array.isArray(note && note.lines) ? note.lines : [];
     if (!lines.length) return '';
@@ -1152,36 +1207,41 @@
     const mixedLines = lines.filter((l) => l && l.tag === 'mixed' && l.text);
     if (!otherLines.length && !mixedLines.length) return '';
 
+    const mainText = mainLines.map((l) => l.text).join('\n') || (note.transcript || '');
     const kws = (note.keywords && note.keywords.length)
       ? note.keywords
-      : localKeywords(note.transcript || '', splitSentences(note.transcript || ''));
+      : localKeywords(mainText, splitSentences(mainText));
+    const terms = otherTopicTerms(mainText, kws);
     const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
     const out = [];
 
-    // 其他人说的话全部保留，不因不含关键词就丢弃
-    if (otherLines.length) {
-      out.push('', '## 其他人发言');
-      otherLines.slice(0, 12).forEach((o) => {
-        const t = String(o.text || '').trim();
-        const sec = Number(o.t) || 0;
-        out.push(`- \`${fmtClock(Math.round(sec * 1000))}\` 「${clip(t, 80)}」`);
-      });
-      if (otherLines.length > 12) out.push(`- …还有 ${otherLines.length - 12} 句`);
-    }
-
-    // 和主讲内容相关的提问/回应，附在下面做互动对比
-    const items = [];
+    // 只把与课堂内容相关的「其他人的话」记入笔记；纯杂音/闲聊排除
+    const relevant = [];
+    let noise = 0;
     otherLines.forEach((o) => {
       const t = String(o.text || '').trim();
       const sec = Number(o.t) || 0;
-      if (t.length < 4) return;
-      const hits = kws.filter((k) => k && t.indexOf(k) >= 0).length;
-      const ask = ASK_PAT.test(t);
-      if (!ask && hits < 2) return;
+      if (!otherSpeechRelevant(t, terms, mainText)) { noise += 1; return; }
+      relevant.push({ sec, text: t });
+    });
+
+    if (relevant.length) {
+      out.push('', '## 其他人发言（相关）');
+      relevant.slice(0, 12).forEach((it) => {
+        out.push(`- \`${fmtClock(Math.round(it.sec * 1000))}\` 「${clip(it.text, 80)}」`);
+      });
+      if (relevant.length > 12) out.push(`- …还有 ${relevant.length - 12} 句`);
+    }
+
+    // 相关提问 → 主讲回应 的配对
+    const items = [];
+    relevant.forEach((o) => {
+      if (!ASK_PAT.test(o.text)) return;
+      const sec = o.sec;
       const after = mainLines.find((m) => Number(m.t) >= sec && Number(m.t) - sec <= 15);
       const before = mainLines.slice().reverse().find((m) => Number(m.t) <= sec && sec - Number(m.t) <= 12);
       const resp = after || before || null;
-      items.push({ sec, ask, who: t, resp: resp ? String(resp.text || '') : '' });
+      items.push({ sec, ask: true, who: o.text, resp: resp ? String(resp.text || '') : '' });
     });
     if (items.length) {
       out.push('', '### 互动与对比');
@@ -1203,6 +1263,8 @@
       });
       if (mixedLines.length > 5) out.push(`- …还有 ${mixedLines.length - 5} 句`);
     }
+    if (!relevant.length && !mixedLines.length) return '';
+    if (noise > 0) out.push('', `> 已过滤 ${noise} 句杂音 / 与内容无关的闲聊。`);
     return out.join('\n');
   }
 
