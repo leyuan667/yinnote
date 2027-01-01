@@ -1209,12 +1209,36 @@
     const ranked = sents.map((s, i) => ({ s, i, score: scoreSentence(s, kws) }))
       .sort((a, b) => b.score - a.score || a.i - b.i);
 
-    // 标题优先取第一个完整短句（按逗号切开找 6~14 字的片段），避免硬截出半句
-    const firstSentence = sents.find((s) => /目标|主题|节奏|计划|今天|这次|讲|说/.test(s)) || sents[0];
-    const clauses = firstSentence.split(/[，,、]/).map((x) => x.trim()).filter(Boolean);
-    const titleBase = (clauses.find((c) => c.length >= 6 && c.length <= 14) || clauses[0] || firstSentence)
-      .replace(/[\s，,、。]+$/, '')
-      .slice(0, 14);
+    // 标题基于全文关键词与高分句子生成，避免只取原文单句
+    const titleCandidates = [];
+    const topSents = ranked.slice(0, 3).sort((a, b) => a.i - b.i);
+    for (const item of topSents) {
+      const parts = item.s.split(/[，,、。!?]/).map((x) => x.trim()).filter(Boolean);
+      for (const p of parts) {
+        if (p.length >= 4 && p.length <= 16) {
+          titleCandidates.push(p);
+        }
+      }
+    }
+    // 优先选包含关键词的候选片段
+    let titleBase = '';
+    for (const c of titleCandidates) {
+      if (kws.some((k) => c.includes(k))) {
+        titleBase = c;
+        break;
+      }
+    }
+    if (!titleBase && titleCandidates.length) {
+      titleBase = titleCandidates[0];
+    }
+    if (!titleBase && kws.length) {
+      titleBase = kws.slice(0, 3).join('');
+    }
+    titleBase = titleBase.replace(/[\s，,、。]+$/, '').slice(0, 14);
+    if (titleBase.length < 4 && kws.length) {
+      titleBase = kws.slice(0, 3).join('');
+    }
+    if (!titleBase) titleBase = '拾音笔记';
 
     const rankedList = ranked.slice(0, 2).sort((a, b) => a.i - b.i);
     const summary = rankedList.map((x) => x.s).join('；').slice(0, 110);
