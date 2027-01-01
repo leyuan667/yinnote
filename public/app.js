@@ -1341,22 +1341,53 @@
     // 标题：从全文主题词生成总结性标题（主题词组合），不再截取原文片段
     const titleBase = localTitle(transcript, kws);
 
-    const rankedList = ranked.slice(0, 2).sort((a, b) => a.i - b.i);
-    const summary = rankedList.map((x) => x.s).join('；').slice(0, 110);
-    const summaryKeys = rankedList.map((x) => x.s.slice(0, 12));
+    // 摘要：取最高分句子的前几个分句（按逗号拼到约 76 字），不再把两句原话全占光
+    const topClauses = String(ranked[0].s || '').split(/[，,、；;]/).map((x) => x.trim()).filter(Boolean);
+    let summary = '';
+    for (const c of topClauses) {
+      const next = summary ? summary + '，' + c : c;
+      if (summary && next.length > 76) break;
+      summary = next;
+    }
+    summary = summary || ranked[0].s;
+    if (summary.length > 90) summary = summary.slice(0, 90) + '…';
 
+    // 要点：从全部分句里按得分挑，避开摘要/标题；哪怕原文只有一句话也能出要点
+    const clausePool = [];
+    ranked.forEach((item) => {
+      String(item.s || '').split(/[，,、；;]/).map((x) => x.trim()).filter(Boolean).forEach((c) => {
+        if (c.length >= 6) clausePool.push({ c, score: scoreSentence(c, kws) });
+      });
+    });
+    clausePool.sort((a, b) => b.score - a.score);
+
+    const summaryNorm = summary.replace(/[，,。；;！？!?、\s]/g, '');
     const points = [];
-    for (const item of ranked) {
+    const pointKeys = new Set();
+    for (const item of clausePool) {
       if (points.length >= 6) break;
-      if (summaryKeys.some((k) => item.s.slice(0, 12) === k)) continue;
-      if (item.s.slice(0, 10) === titleBase.slice(0, 10)) continue; // 别把标题再抄一遍
-      let t = item.s.slice(0, 46);
-      const cut = t.lastIndexOf('，');
-      if (cut >= 16) t = t.slice(0, cut);
-      t = t.replace(/[\s，,、。]+$/, '');
+      let t = item.c.length > 46 ? item.c.slice(0, 46) : item.c;
+      t = t.replace(/[\s，,、。；;]+$/, '');
       if (t.length < 6) continue;
-      if (points.some((p) => p.slice(0, 10) === t.slice(0, 10))) continue;
+      const norm = t.replace(/[，,。；;！？!?、\s]/g, '');
+      if (!norm) continue;
+      if (summaryNorm.includes(norm) || norm.includes(summaryNorm)) continue; // 摘要里已有的分句不重复
+      if (t.slice(0, 8) === titleBase.slice(0, 8)) continue; // 别把标题再抄一遍
+      const key = norm.slice(0, 12);
+      if (pointKeys.has(key)) continue;
+      pointKeys.add(key);
       points.push(t);
+    }
+    // 兜底：整段都在摘要里时，用原句补要点，保证「要点」不为空
+    if (!points.length) {
+      for (const item of ranked) {
+        if (points.length >= 4) break;
+        const t = item.s.slice(0, 46).replace(/[\s，,、。；;]+$/, '');
+        if (t.length >= 6 && !pointKeys.has(t.slice(0, 12))) {
+          pointKeys.add(t.slice(0, 12));
+          points.push(t);
+        }
+      }
     }
 
     const todos = [];
