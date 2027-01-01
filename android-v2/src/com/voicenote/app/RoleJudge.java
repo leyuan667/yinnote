@@ -96,6 +96,41 @@ public class RoleJudge {
         return score(text) >= 0.5f;
     }
 
+    /**
+     * 跨句连贯性打分：判断 curr 是否像 prev 的延续（同一说话人继续说话）。
+     * 连接词/代词开头、短句补充、共享关键词都会加分。返回 0~1，越大越像同一人延续。
+     */
+    public static float continuityScore(String prev, String curr) {
+        if (prev == null || curr == null || prev.isEmpty() || curr.isEmpty()) return 0f;
+        String c = curr.replace(" ", "").replace("\u3000", "").trim();
+        if (c.isEmpty()) return 0f;
+        float s = 0f;
+        // 连接词开头，大概率同一人继续推进内容
+        String[] contStarters = {"而且", "然后", "所以", "因此", "接着", "另外", "再说", "再说一下", "再说一遍",
+                "再说点", "再说句", "再说下去", "接着说", "再讲", "再来", "再讲一遍", "再说一次", "再说点", "再说句"};
+        for (String starter : contStarters) {
+            if (c.startsWith(starter)) { s += 0.6f; break; }
+        }
+        // 代词/指示词开头，指代前文
+        String[] pronouns = {"它", "这个", "那个", "这", "那", "其", "此", "该", "他", "她", "它们"};
+        for (String p : pronouns) {
+            if (c.startsWith(p)) { s += 0.4f; break; }
+        }
+        // 短句（<=8字）且无问号，可能是前一句的补充或简短应答
+        if (c.length() <= 8 && !c.endsWith("？") && !c.endsWith("?")) {
+            s += 0.3f;
+        }
+        // 共享关键词：前一句出现的 2+ 字词在当前句也出现
+        String pClean = prev.replace(" ", "").replace("\u3000", "");
+        int shared = 0;
+        for (int i = 0; i < pClean.length() - 1; i++) {
+            String bigram = pClean.substring(i, i + 2);
+            if (c.contains(bigram)) shared++;
+        }
+        if (shared >= 2) s += 0.3f;
+        return Math.min(1.0f, s);
+    }
+
     private static int count(String t, String[] words) {
         int n = 0;
         for (String w : words) {

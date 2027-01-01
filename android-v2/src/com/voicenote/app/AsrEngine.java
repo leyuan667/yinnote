@@ -67,6 +67,8 @@ public class AsrEngine {
     public volatile float mainShare = 1f;
     /** 语音段序号，从 0 递增，用于结束重聚类时对齐句子 */
     private int segSeq = 0;
+    /** 上一句识别出的文本，用于内容连贯性校正（同一人继续说话） */
+    private String lastCleanText = "";
     /** 连续判为语音的帧数（32ms/帧），用于兜底强切 */
     private int pendFrames = 0;
     private static final int MAX_SPEECH_FRAMES = 500; // ≈16 秒
@@ -313,8 +315,11 @@ public class AsrEngine {
             }
         }
         if (!clean.isEmpty()) {
-            // 声纹给一个判断，内容再校正一次：明显在讲课的不算插话，明显在提问的不算主讲
-            l.onSentenceTagged(clean, fuse(tag, clean), speakers, mainShare, seq);
+            // 声纹给一个判断，内容（连贯性 + 内容词）再校正一次：
+            // 明显在讲课的不算插话，明显在提问的不算主讲，且与上一句连贯的倾向同一人
+            String finalTag = fuse(tag, clean, lastCleanText);
+            l.onSentenceTagged(clean, finalTag, speakers, mainShare, seq);
+            lastCleanText = clean;
         }
     }
 
@@ -354,14 +359,21 @@ public class AsrEngine {
         return out;
     }
 
-    /** 声纹 + 内容 两路合并 */
-    static String fuse(String acou, String text) {
+    /** 声纹 + 内容 + 连贯性 三路合并 */
+    static String fuse(String acou, String text, String prevText) {
         float cs = RoleJudge.score(text);
+        float cont = RoleJudge.continuityScore(prevText, text);
         if (SpeakerGate.MIXED.equals(acou)) return acou;
         if (SpeakerGate.OTHER.equals(acou)) {
-            return cs >= 0.9f ? SpeakerGate.MAIN : acou;
+            // 声纹说是其他人：如果跟上一句高度连贯且内容不是明显提问，可能是同一人继续说话（声纹误判）
+            if (cont >= 0.6f && cs > -0.5f) return SpeakerGate.MAIN;
+            // 内容明显是讲课/陈述，改为主讲
+            if (cs >= 0.9f) return SpeakerGate.MAIN;
+            return acou;
         }
-        if (cs <= -1.0f) return SpeakerGate.OTHER;
+        // acou == MAIN
+        // 内容明显是提问/应答，改为其他人（除非跟上一句高度连贯，可能是自问自答）
+        if (cs <= -1.0f && cont < 0.6f) return SpeakerGate.OTHER;
         return acou;
     }
 
