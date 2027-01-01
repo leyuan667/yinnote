@@ -1296,7 +1296,7 @@
     kws.forEach((k) => { if (k && !cnt.has(k)) cnt.set(k, 1); });
 
     const scored = [...cnt.entries()]
-      .filter(([w, c]) => (c >= 2 && !(w.length >= 4 && c < 3)) || kws.includes(w))
+      .filter(([w, c]) => c >= 3 || kws.includes(w))
       .filter(([w]) => w.length >= 2 && w.length <= 8)
       .map(([w, c]) => {
         const pos = text.indexOf(w);
@@ -1317,16 +1317,7 @@
       if (title.length <= 16) return title;
     }
     if (picked.length === 1) {
-      const term = picked[0].w;
-      if (term.length >= 4) return term;
-      // 单主题词且太短时，找原文里包含它、且不以虚词开头的完整短片段补充
-      for (const s of text.split(/[。！？!?；;，,、\n]+/)) {
-        const part = s.trim();
-        if (part.includes(term) && part.length >= 4 && part.length <= 16 && !/^[得把的被了是在和就也都更最又再才只]/.test(part)) {
-          return part;
-        }
-      }
-      return term;
+      return picked[0].w;
     }
     return '拾音笔记';
   }
@@ -1353,46 +1344,63 @@
       summary = (acc || summary.slice(0, 90)) + '…';
     }
 
-    // 要点：优先用完整句子（按得分排序，避开摘要用过的句子），
-    // 句子不够再从全部分句补，避免切成半句话
+    // 要点：整句优先；过长句子按逗号切成 ≤55 字的短语组；
+    // 去重时检查子串关系，避免「第一步…会用标准库」后又出现「会用标准库」
     const summaryKey = ranked[0].s.slice(0, 12);
     const points = [];
-    const pointKeys = new Set();
-    const pushPoint = (raw) => {
+    const normKey = (s) => String(s || '').replace(/[，,。；;！？!?、…\s]/g, '');
+    const pointNorms = [];
+    const addPoint = (raw) => {
       if (points.length >= 6) return;
-      let t = String(raw || '').slice(0, 46);
-      const cut = t.lastIndexOf('，');
-      if (cut >= 16) t = t.slice(0, cut);
-      t = t.replace(/[\s，,、。；;！？!?]+$/, '').trim();
-      if (t.length < 6) return;
+      let t = String(raw || '').trim().replace(/[\s，,、。；;！？!?]+$/, '');
+      if (t.length < 8) return;
       if (t.slice(0, 8) === titleBase.slice(0, 8)) return;
-      const key = t.slice(0, 12);
-      if (pointKeys.has(key)) return;
-      pointKeys.add(key);
+      const norm = normKey(t);
+      if (!norm) return;
+      if (pointNorms.some((p) => p.includes(norm) || norm.includes(p))) return;
+      pointNorms.push(norm);
       points.push(t);
     };
 
     for (const item of ranked) {
       if (points.length >= 6) break;
-      if (item.s.slice(0, 12) === summaryKey) continue; // 摘要用过的句子不再进要点
-      pushPoint(item.s);
+      if (item.s.slice(0, 12) === summaryKey) continue; // 摘要用过的句子不整句进要点
+      const s = String(item.s || '').trim();
+      if (!s) continue;
+      if (s.length <= 60) {
+        addPoint(s);
+      } else {
+        const clauses = s.split(/[，,、；;]/).map((x) => x.trim()).filter(Boolean);
+        let buf = '';
+        for (const c of clauses) {
+          const next = buf ? buf + '，' + c : c;
+          if (buf && next.length > 55) {
+            addPoint(buf);
+            buf = c;
+          } else {
+            buf = next;
+          }
+        }
+        if (buf) addPoint(buf);
+      }
     }
 
-    // 句子太少时，用分句补充（摘要里已包含的分句跳过）
+    // 要点太少时，用非摘要句子的分句补充（摘要已包含的内容跳过，子串去重）
     if (points.length < 3) {
-      const summaryNorm = summary.replace(/[，,。；;！？!?、…\s]/g, '');
+      const summaryNorm = normKey(summary);
       const pool = [];
       ranked.forEach((item) => {
+        if (item.s.slice(0, 12) === summaryKey) return;
         String(item.s || '').split(/[，,、；;]/).map((x) => x.trim()).filter(Boolean).forEach((c) => {
-          if (c.length >= 6) pool.push({ c, score: scoreSentence(c, kws) });
+          if (c.length >= 8) pool.push({ c, score: scoreSentence(c, kws) });
         });
       });
       pool.sort((a, b) => b.score - a.score);
       for (const item of pool) {
         if (points.length >= 6) break;
-        const norm = item.c.replace(/[，,。；;！？!?、…\s]/g, '');
+        const norm = normKey(item.c);
         if (!norm || summaryNorm.includes(norm)) continue;
-        pushPoint(item.c);
+        addPoint(item.c);
       }
     }
     // 最后兜底：保证要点不为空
