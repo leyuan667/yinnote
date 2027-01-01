@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 全局默认：不允许明文流量（usesCleartextTraffic="false" 已关闭） -->
+    <!-- 例外：APK 内置 LocalServer 运行在 127.0.0.1:51888，WebView 需明文加载本地页面 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">127.0.0.1</domain>
+        <domain includeSubdomains="true">localhost</domain>
+    </domain-config>
+</network-security-config>
