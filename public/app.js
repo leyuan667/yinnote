@@ -1071,7 +1071,7 @@
 
   const LOCAL_WEAK_CH = new Set(['的', '了', '是', '个', '们', '和', '与', '就', '都', '也', '很', '再', '又',
     '在', '有', '把', '被', '给', '对', '从', '到', '这', '那', '我', '你', '他', '她', '它', '上', '下',
-    '里', '中', '着', '过', '吗', '呢', '吧', '啊', '什', '么', '还', '要', '会', '能', '说', '不', '没']);
+    '里', '中', '着', '过', '吗', '呢', '吧', '啊', '什', '么', '还', '要', '会', '能', '说', '不', '没', '越']);
 
   function localKeywords(text, sents) {
     const cnt = new Map();
@@ -1278,10 +1278,10 @@
     const bump = (w) => cnt.set(w, (cnt.get(w) || 0) + 1);
     // 英文/数字术语
     (text.match(/[A-Za-z][A-Za-z0-9+#.]{1,12}/g) || []).forEach((w) => bump(w));
-    // 中文 2~4 字 n-gram 统计
+    // 中文 2~5 字 n-gram 统计（含 5 字短语，避免「嵌入式产品」被拆成「入式产品」这类碎片）
     const zh = text.replace(/[^\u4e00-\u9fa5]+/g, ' ');
     zh.split(/\s+/).forEach((seg) => {
-      for (let n = 2; n <= 4; n += 1) {
+      for (let n = 2; n <= 5; n += 1) {
         for (let i = 0; i + n <= seg.length; i += 1) {
           const w = seg.slice(i, i + n);
           if (LOCAL_STOP.has(w)) continue;
@@ -1305,11 +1305,23 @@
       })
       .sort((a, b) => b.score - a.score || b.w.length - a.w.length);
 
-    // 互相包含的词只留一个，最多取两个不同主题词
+    // 互相包含或共享双字词（如「嵌入式」与「入式产品」）的词只留一个，最多取两个不同主题词；
+    // 若某词被更高频/更长的候选短语完整包含（如「嵌入式」⊂「嵌入式产品」），优先取更完整的短语
     const picked = [];
     for (const item of scored) {
       if (picked.length >= 2) break;
-      if (picked.some((p) => p.w.includes(item.w) || item.w.includes(p.w))) continue;
+      const w = item.w;
+      const longerExists = scored.some((o) => o.w !== w && o.w.length > w.length && o.w.includes(w)
+        && (cnt.get(o.w) || 0) >= 2);
+      if (longerExists) continue;
+      const overlaps = picked.some((p) => {
+        if (p.w.includes(w) || w.includes(p.w)) return true;
+        for (let i = 0; i + 1 < w.length; i += 1) {
+          if (p.w.includes(w.slice(i, i + 2))) return true;
+        }
+        return false;
+      });
+      if (overlaps) continue;
       picked.push(item);
     }
     if (picked.length >= 2) {
