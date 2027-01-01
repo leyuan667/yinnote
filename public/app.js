@@ -1071,7 +1071,7 @@
 
   const LOCAL_WEAK_CH = new Set(['的', '了', '是', '个', '们', '和', '与', '就', '都', '也', '很', '再', '又',
     '在', '有', '把', '被', '给', '对', '从', '到', '这', '那', '我', '你', '他', '她', '它', '上', '下',
-    '里', '中', '着', '过', '吗', '呢', '吧', '啊', '什', '么', '还', '要', '会', '能', '说']);
+    '里', '中', '着', '过', '吗', '呢', '吧', '啊', '什', '么', '还', '要', '会', '能', '说', '不', '没']);
 
   function localKeywords(text, sents) {
     const cnt = new Map();
@@ -1296,7 +1296,7 @@
     kws.forEach((k) => { if (k && !cnt.has(k)) cnt.set(k, 1); });
 
     const scored = [...cnt.entries()]
-      .filter(([w, c]) => c >= 2 || kws.includes(w))
+      .filter(([w, c]) => (c >= 2 && !(w.length >= 4 && c < 3)) || kws.includes(w))
       .filter(([w]) => w.length >= 2 && w.length <= 8)
       .map(([w, c]) => {
         const pos = text.indexOf(w);
@@ -1341,53 +1341,64 @@
     // 标题：从全文主题词生成总结性标题（主题词组合），不再截取原文片段
     const titleBase = localTitle(transcript, kws);
 
-    // 摘要：取最高分句子的前几个分句（按逗号拼到约 76 字），不再把两句原话全占光
-    const topClauses = String(ranked[0].s || '').split(/[，,、；;]/).map((x) => x.trim()).filter(Boolean);
-    let summary = '';
-    for (const c of topClauses) {
-      const next = summary ? summary + '，' + c : c;
-      if (summary && next.length > 76) break;
-      summary = next;
+    // 摘要：取最高分的 1 个句子（过长时按逗号截到约 90 字）
+    let summary = ranked[0].s;
+    if (summary.length > 90) {
+      let acc = '';
+      for (const c of summary.split(/[，,、；;]/)) {
+        const next = acc ? acc + '，' + c : c;
+        if (acc && next.length > 90) break;
+        acc = next;
+      }
+      summary = (acc || summary.slice(0, 90)) + '…';
     }
-    summary = summary || ranked[0].s;
-    if (summary.length > 90) summary = summary.slice(0, 90) + '…';
 
-    // 要点：从全部分句里按得分挑，避开摘要/标题；哪怕原文只有一句话也能出要点
-    const clausePool = [];
-    ranked.forEach((item) => {
-      String(item.s || '').split(/[，,、；;]/).map((x) => x.trim()).filter(Boolean).forEach((c) => {
-        if (c.length >= 6) clausePool.push({ c, score: scoreSentence(c, kws) });
-      });
-    });
-    clausePool.sort((a, b) => b.score - a.score);
-
-    const summaryNorm = summary.replace(/[，,。；;！？!?、\s]/g, '');
+    // 要点：优先用完整句子（按得分排序，避开摘要用过的句子），
+    // 句子不够再从全部分句补，避免切成半句话
+    const summaryKey = ranked[0].s.slice(0, 12);
     const points = [];
     const pointKeys = new Set();
-    for (const item of clausePool) {
-      if (points.length >= 6) break;
-      let t = item.c.length > 46 ? item.c.slice(0, 46) : item.c;
-      t = t.replace(/[\s，,、。；;]+$/, '');
-      if (t.length < 6) continue;
-      const norm = t.replace(/[，,。；;！？!?、\s]/g, '');
-      if (!norm) continue;
-      if (summaryNorm.includes(norm) || norm.includes(summaryNorm)) continue; // 摘要里已有的分句不重复
-      if (t.slice(0, 8) === titleBase.slice(0, 8)) continue; // 别把标题再抄一遍
-      const key = norm.slice(0, 12);
-      if (pointKeys.has(key)) continue;
+    const pushPoint = (raw) => {
+      if (points.length >= 6) return;
+      let t = String(raw || '').slice(0, 46);
+      const cut = t.lastIndexOf('，');
+      if (cut >= 16) t = t.slice(0, cut);
+      t = t.replace(/[\s，,、。；;！？!?]+$/, '').trim();
+      if (t.length < 6) return;
+      if (t.slice(0, 8) === titleBase.slice(0, 8)) return;
+      const key = t.slice(0, 12);
+      if (pointKeys.has(key)) return;
       pointKeys.add(key);
       points.push(t);
+    };
+
+    for (const item of ranked) {
+      if (points.length >= 6) break;
+      if (item.s.slice(0, 12) === summaryKey) continue; // 摘要用过的句子不再进要点
+      pushPoint(item.s);
     }
-    // 兜底：整段都在摘要里时，用原句补要点，保证「要点」不为空
-    if (!points.length) {
-      for (const item of ranked) {
-        if (points.length >= 4) break;
-        const t = item.s.slice(0, 46).replace(/[\s，,、。；;]+$/, '');
-        if (t.length >= 6 && !pointKeys.has(t.slice(0, 12))) {
-          pointKeys.add(t.slice(0, 12));
-          points.push(t);
-        }
+
+    // 句子太少时，用分句补充（摘要里已包含的分句跳过）
+    if (points.length < 3) {
+      const summaryNorm = summary.replace(/[，,。；;！？!?、…\s]/g, '');
+      const pool = [];
+      ranked.forEach((item) => {
+        String(item.s || '').split(/[，,、；;]/).map((x) => x.trim()).filter(Boolean).forEach((c) => {
+          if (c.length >= 6) pool.push({ c, score: scoreSentence(c, kws) });
+        });
+      });
+      pool.sort((a, b) => b.score - a.score);
+      for (const item of pool) {
+        if (points.length >= 6) break;
+        const norm = item.c.replace(/[，,。；;！？!?、…\s]/g, '');
+        if (!norm || summaryNorm.includes(norm)) continue;
+        pushPoint(item.c);
       }
+    }
+    // 最后兜底：保证要点不为空
+    if (!points.length) {
+      const t = ranked[0].s.slice(0, 46).replace(/[\s，,、。；;]+$/, '');
+      if (t.length >= 6) points.push(t + '…');
     }
 
     const todos = [];

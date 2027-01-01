@@ -71,7 +71,7 @@ public class AsrEngine {
     private String lastCleanText = "";
     /** 连续判为语音的帧数（32ms/帧），用于兜底强切 */
     private int pendFrames = 0;
-    private static final int MAX_SPEECH_FRAMES = 625; // ≈20 秒
+    private static final int MAX_SPEECH_FRAMES = 1875; // ≈60 秒
     private final File modelDir;
     private final android.content.res.AssetManager assets;
 
@@ -202,10 +202,10 @@ public class AsrEngine {
         recognizer = new OfflineRecognizer(null, cfg);
 
         VadModelConfig vadConfig = new VadModelConfig(
-                // 20 秒上限：给识别引擎更完整的上下文，避免 8 秒强制切在词中间导致识别错误；
+                // 60 秒上限：长讲话尽量在自然停顿处断句（minSilence 0.35s），避免硬切在词中间；
                 // 说话人变化由 SpeakerGate.findChangePoint 单独切分，阈值放宽可捕获更轻的其他人声
-                new SileroVadModelConfig(vadModel, 0.35f, 0.5f, 0.25f, VAD_WINDOW, 20.0f),
-                new TenVadModelConfig("", 0.5f, 0.25f, 0.25f, 256, 20.0f),
+                new SileroVadModelConfig(vadModel, 0.35f, 0.35f, 0.25f, VAD_WINDOW, 60.0f),
+                new TenVadModelConfig("", 0.5f, 0.25f, 0.25f, 256, 60.0f),
                 SAMPLE_RATE, 1, "cpu", false);
         vad = new Vad(null, vadConfig);
 
